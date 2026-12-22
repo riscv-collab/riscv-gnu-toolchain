@@ -274,6 +274,16 @@ only maintained for qemu.Other simulators might get extra failures.
 The `make check` and `make report` targets are wired only for the Newlib
 and Linux/glibc toolchains.
 
+#### Tests of this repository
+
+This checks the build scripts themselves. It takes a few seconds and needs no
+submodules and no toolchain:
+
+    ./test/golden/golden.py              # commands that each configuration runs
+
+After an intended change to `Makefile.in` or `configure.ac`, run
+`./test/golden/golden.py --update` and commit the new files with the change.
+
 #### Additional Prerequisite
 
 A helper script to setup testing environment requires
