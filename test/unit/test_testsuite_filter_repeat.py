@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 
-FILTER = Path(__file__).resolve().parents[1] / "scripts" / "testsuite-filter"
+FILTER = Path(__file__).resolve().parents[2] / "scripts" / "testsuite-filter"
 TARGET = "Running target riscv-sim/-march=rv32i/-mabi=ilp32\n"
 
 

@@ -276,10 +276,11 @@ and Linux/glibc toolchains.
 
 #### Tests of this repository
 
-This checks the build scripts themselves. It takes a few seconds and needs no
+These check the build scripts themselves. They take a few seconds and need no
 submodules and no toolchain:
 
     ./test/golden/golden.py              # commands that each configuration runs
+    python3 -m unittest discover test/unit
 
 After an intended change to `Makefile.in` or `configure.ac`, run
 `./test/golden/golden.py --update` and commit the new files with the change.
