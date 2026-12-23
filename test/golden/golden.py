@@ -146,6 +146,12 @@ def setup(work, tuples):
         write(work / "src" / name / "configure", tool, executable=True)
     write(work / "src/uclibc/Makefile", fill(FAKE_UCLIBC_MAKEFILE))
     write(work / "src/linux-headers/include/linux/version.h", "")
+    # What scripts/riscv-exec/update-extensions reads.
+    names = [f"zfake{c}" for c in "abcdefghij"]
+    write(work / "src/qemu/target/riscv/cpu.c", "".join(
+        f'MULTI_EXT_CFG_BOOL("{n}", ext_{n}, false),\n' for n in names))
+    write(work / "src/spike/disasm/isa_parser.cc", "".join(
+        f'if (ext_str == "{n}") {{}}\n' for n in names))
     for name in ["cmake", "ninja", "meson"]:
         write(work / "tools" / name, tool, executable=True)
 
