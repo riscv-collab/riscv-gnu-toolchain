@@ -285,30 +285,15 @@ submodules and no toolchain:
 After an intended change to `Makefile.in` or `configure.ac`, run
 `./test/golden/golden.py --update` and commit the new files with the change.
 
-#### Additional Prerequisite
+#### Running one program
 
-A helper script to setup testing environment requires
-[pyelftools](https://github.com/eliben/pyelftools).
+The testsuites run each program with
+[scripts/riscv-exec](scripts/riscv-exec/README.md). It reads the extensions
+that the program needs from the ELF file, and starts QEMU or spike with them.
+You can use it on its own too:
 
-On newer versions of Ubuntu, executing the following command
-should suffice:
-
-    $ sudo apt-get install python3-pyelftools
-
-On newer versions of Fedora and CentOS/RHEL OS (9 or later), executing
-the following command should suffice:
-
-    $ sudo yum install python3-pyelftools
-
-On Arch Linux, executing the following command should suffice:
-
-    $ sudo pacman -Syyu python-pyelftools python-sphinx python-sphinx_rtd_theme ninja
-
-If your distribution/OS does not have pyelftools package, you can install
-it using PIP.
-
-    # Assuming that PIP is installed
-    $ pip3 install --user pyelftools
+    $ export PATH=$RISCV/bin:$PATH
+    $ scripts/riscv-exec/riscv-exec --sysroot=$RISCV/sysroot ./a.out
 
 #### Testing GCC
 

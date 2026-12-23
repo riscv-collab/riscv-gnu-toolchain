@@ -70,7 +70,7 @@ MAKE_VARS = ["LLVM_PARALLEL_JOBS=4"]
 # Environment that the build sets for a step, logged when not empty.
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
             "O", "ARCH", "PREFIX", "CROSS_COMPILE", "UCLIBC_EXTRA_CFLAGS",
-            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH", "ARCH_STR"]
+            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH"]
 
 # One fake program for all tools. It acts by the name it is called with.
 FAKE_TOOL = r'''#!/bin/bash
@@ -91,7 +91,7 @@ case "$name" in
 $(file >>@LOG@,@ $(CURDIR))
 $(file >>@LOG@,make)
 $(foreach g,$(MAKECMDGOALS),$(file >>@LOG@,  $(g)))
-$(foreach v,RISC_V_SYSROOT PK_PATH ARCH_STR,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
+$(foreach v,RISC_V_SYSROOT PK_PATH,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
 $(if $(value MAKEOVERRIDES),$(file >>@LOG@,  $(MAKEOVERRIDES)))
 .DEFAULT: ; @:
 all: ; @:
