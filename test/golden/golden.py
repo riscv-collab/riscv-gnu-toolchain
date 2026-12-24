@@ -70,7 +70,7 @@ MAKE_VARS = ["LLVM_PARALLEL_JOBS=4"]
 # Environment that the build sets for a step, logged when not empty.
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
             "O", "ARCH", "PREFIX", "CROSS_COMPILE", "UCLIBC_EXTRA_CFLAGS",
-            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH", "ARCH_STR"]
+            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH"]
 
 # One fake program for all tools. It acts by the name it is called with.
 FAKE_TOOL = r'''#!/bin/bash
@@ -91,7 +91,7 @@ case "$name" in
 $(file >>@LOG@,@ $(CURDIR))
 $(file >>@LOG@,make)
 $(foreach g,$(MAKECMDGOALS),$(file >>@LOG@,  $(g)))
-$(foreach v,RISC_V_SYSROOT PK_PATH ARCH_STR,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
+$(foreach v,RISC_V_SYSROOT PK_PATH,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
 $(if $(value MAKEOVERRIDES),$(file >>@LOG@,  $(MAKEOVERRIDES)))
 .DEFAULT: ; @:
 all: ; @:
@@ -146,6 +146,12 @@ def setup(work, tuples):
         write(work / "src" / name / "configure", tool, executable=True)
     write(work / "src/uclibc/Makefile", fill(FAKE_UCLIBC_MAKEFILE))
     write(work / "src/linux-headers/include/linux/version.h", "")
+    # What scripts/riscv-exec/update-extensions reads.
+    names = [f"zfake{c}" for c in "abcdefghij"]
+    write(work / "src/qemu/target/riscv/cpu.c", "".join(
+        f'MULTI_EXT_CFG_BOOL("{n}", ext_{n}, false),\n' for n in names))
+    write(work / "src/spike/disasm/isa_parser.cc", "".join(
+        f'if (ext_str == "{n}") {{}}\n' for n in names))
     for name in ["cmake", "ninja", "meson"]:
         write(work / "tools" / name, tool, executable=True)
 
