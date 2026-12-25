@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from host_libs import HOST_LIB_STEPS
 from host_tools import host_env, native_env
 from libc_steps import GLIBC_PREFIX, LIBC_STEPS, glibc
 from libcs import LIBCS
@@ -82,6 +83,8 @@ def gdb(run, config, libc):
         config.WITH_GUILE,
         "--disable-werror",
         libc.linux and "--disable-nls",
+        # Python would be the one of the build tools.
+        config.HOST_TOOLCHAIN and "--without-python",
         config.GDB_TARGET_FLAGS,
         "--enable-gdb",
         "--disable-gas",
@@ -263,6 +266,7 @@ def llvm(run, config, libc):
         "-DLLVM_BINUTILS_INCDIR=%s/include" % config.BINUTILS_SRCDIR,
         "-DLLVM_PARALLEL_LINK_JOBS=" + config.LLVM_PARALLEL_LINK_JOBS,
         *cmake_tools(config),
+        *cmake_library_paths(config),
         *flags,
         config.LLVM_EXTRA_CONFIGURE_FLAGS,
     ], env='CC="%s" CXX="%s"' % (config.HOST_CC, config.HOST_CXX))
@@ -293,6 +297,15 @@ def cmake_tools(config):
         tools["MAKE_PROGRAM"] = config.NINJA
     return ["-DCMAKE_%s=%s" % tool for tool in tools.items() if tool[1]] + [
         "-DPython3_EXECUTABLE=" + config.PYTHON3]
+
+
+def cmake_library_paths(config):
+    """Stop CMake from finding the libraries of the host."""
+    if not config.HOST_TOOLCHAIN:
+        return []
+    return ["-DCMAKE_FIND_ROOT_PATH=" + config.HOST_LIBS_DIR] + [
+        "-DCMAKE_FIND_ROOT_PATH_MODE_%s=ONLY" % kind
+        for kind in ["LIBRARY", "INCLUDE", "PACKAGE"]]
 
 
 def merge_gcc_into_sysroot(run, config):
@@ -371,6 +384,9 @@ def qemu(run, config):
         "--prefix=" + config.INSTALL_DIR,
         "--target-list=" + config.QEMU_TARGETS,
         "--interp-prefix=" + config.INSTALL_DIR + "/sysroot",
+        # For the headers of its old glibc.
+        config.HOST_TOOLCHAIN and '--extra-cflags="-isystem '
+        '%s/scripts/host-toolchain/qemu-include"' % config.srcdir,
         config.QEMU_EXTRA_CONFIGURE_FLAGS,
         "--python=" + config.PYTHON3,
         "--ninja=" + config.NINJA,
@@ -412,6 +428,7 @@ def dejagnu(run, config):
 # The name of a step is the name of its stamp and of its build directory.
 STEPS = {
     **LIBC_STEPS,
+    **HOST_LIB_STEPS,
     "build-binutils-linux-native": binutils_native,
     "install-host-gcc": gcc_host,
     "build-qemu": qemu,

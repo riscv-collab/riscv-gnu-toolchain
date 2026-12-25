@@ -86,6 +86,18 @@ endif
 SHELL := /bin/sh
 AWK := @GAWK@
 SED := @GSED@
+
+# --with-host-toolchain: the host compiler and the build tools come from there.
+HOST_TOOLCHAIN := @host_toolchain@
+HOST_LIBS_DIR := @host_libs_dir@
+ifneq ($(HOST_TOOLCHAIN),)
+PATH := @host_toolchain_path@:$(PATH)
+# Settings for the compiler of the host do not fit this one.
+unexport AR AS CC CFLAGS CPATH CPP CPPFLAGS CXX CXXFLAGS C_INCLUDE_PATH \
+	CPLUS_INCLUDE_PATH LD LDFLAGS LD_LIBRARY_PATH LD_RUN_PATH LIBRARY_PATH \
+	LIBS NM RANLIB STRIP
+endif
+
 PATH := $(INSTALL_DIR)/bin:$(PATH)
 
 # Check to see if we need wrapper scripts for awk/sed (which point to
@@ -216,6 +228,11 @@ PATH := $(builddir)/install-host-gcc/bin:$(PATH)
 HOST_CC := $(builddir)/install-host-gcc/bin/gcc
 HOST_CXX := $(builddir)/install-host-gcc/bin/g++
 GCC_CHECKING_FLAGS := $(GCC_CHECKING_FLAGS) --enable-werror-always
+endif
+ifneq ($(HOST_TOOLCHAIN),)
+HOST_LIBS := zlib zstd gmp mpfr mpc isl expat ncurses libffi pcre2 glib dtc \
+	libslirp
+PREPARATION_STAMP += $(HOST_LIBS:%=stamps/build-host-lib-%)
 endif
 newlib: stamps/build-gcc-newlib-stage2
 picolibc: stamps/build-gcc-picolibc-stage2
@@ -405,6 +422,8 @@ WITH_GUILE := @with_guile@
 WITH_SYSTEM_ZLIB := @with_system_zlib@
 NEED_GCC_EXTERNAL_LIBRARIES := @NEED_GCC_EXTERNAL_LIBRARIES@
 
+FETCHER := @FETCHER@
+
 # The settings that scripts/build-steps gets, as RGT_<name>.
 BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_HOST \
 	NEWLIB_TUPLE PICOLIBC_TUPLE LINUX_TUPLE MUSL_TUPLE UCLIBC_TUPLE \
@@ -430,10 +449,25 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	MUSL_SRCDIR MUSL_TARGET_FLAGS MUSL_CXX_FOR_TARGET UCLIBC_SRCDIR \
 	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET \
 	BUILD_CC BUILD_CXX CMAKE MESON NINJA PYTHON3 \
-	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP
+	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP \
+	HOST_TOOLCHAIN HOST_LIBS_DIR FETCHER
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
 BUILD_STEP = $(PYTHON3) $(srcdir)/scripts/build-steps/run.py $@
+
+$(HOST_LIBS:%=stamps/build-host-lib-%): stamps/check-write-permission
+	+$(BUILD_STEP)
+
+stamps/build-host-lib-mpfr stamps/build-host-lib-isl: stamps/build-host-lib-gmp
+stamps/build-host-lib-mpc: stamps/build-host-lib-mpfr
+stamps/build-host-lib-glib: \
+	$(addprefix stamps/build-host-lib-,zlib libffi pcre2)
+stamps/build-host-lib-libslirp: stamps/build-host-lib-glib
+
+# Check that the installed host programs run on old systems.
+.PHONY: check-host-binaries
+check-host-binaries:
+	$(PYTHON3) $(srcdir)/scripts/host-toolchain/check-binaries.py $(INSTALL_DIR)
 
 # Picolibc shares the bare-metal ELF target tuple with newlib, so its
 # binutils and gdb builds are identical. Reuse the newlib ones instead

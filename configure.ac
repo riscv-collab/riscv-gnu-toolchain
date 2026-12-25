@@ -1,6 +1,37 @@
 ## Process this file with autoconf 2.71. Other versions may not work.
 AC_INIT([riscv-toolchain],[1.0])
 
+# This must come before all other checks, which then find these tools.
+AC_ARG_WITH(host-toolchain,
+	[AS_HELP_STRING([--with-host-toolchain=pixi],
+		[Get the host compiler and the build tools with pixi, instead of
+		 using the ones of the host. The toolchain then runs on any
+		 Linux with glibc 2.17 or later. @<:@--without-host-toolchain@:>@])],
+	[],
+	[with_host_toolchain=no]
+	)
+
+host_toolchain=
+host_toolchain_path=
+host_libs_dir=`pwd`/install-host-libs
+AS_CASE([$with_host_toolchain],
+	[no], [],
+	[pixi],
+	[host_toolchain=pixi
+	 host_toolchain_dir=`pwd`/host-toolchain
+	 AC_MSG_NOTICE([installing the host toolchain in $host_toolchain_dir])
+	 "$srcdir/scripts/host-toolchain/setup.sh" "$host_toolchain_dir" "$host_libs_dir" ||
+	   AC_MSG_ERROR([could not install the host toolchain])
+	 host_toolchain_path=$host_toolchain_dir/bin:$host_toolchain_dir/.pixi/envs/tools/bin
+	 PATH=$host_toolchain_path:$PATH
+	 export PATH
+	 dnl Settings for another compiler do not fit this one.
+	 unset AR CC CFLAGS CPPFLAGS CXX CXXFLAGS LDFLAGS LIBS NM RANLIB STRIP],
+	[AC_MSG_ERROR([unknown host toolchain: $with_host_toolchain])])
+AC_SUBST(host_toolchain)
+AC_SUBST(host_toolchain_path)
+AC_SUBST(host_libs_dir)
+
 AC_PROG_CC
 AC_PROG_CXX
 AC_PROG_FGREP
@@ -57,6 +88,8 @@ AC_CHECK_LIB(mpfr, mpfr_init, ,
 	[need_gcc_external_libraries="yes"])
 AC_CHECK_LIB(mpc, mpc_init2, ,
 	[need_gcc_external_libraries="yes"])
+# The build has its own copies for this host toolchain.
+AS_IF([test "x$host_toolchain" != x], [need_gcc_external_libraries="no"])
 AS_IF([test x"$need_gcc_external_libraries" != xno],
 	[AC_SUBST(NEED_GCC_EXTERNAL_LIBRARIES,true)],
 	[AC_SUBST(NEED_GCC_EXTERNAL_LIBRARIES,false)])
@@ -401,6 +434,10 @@ AC_ARG_ENABLE(host-gcc,
 AS_IF([test "x$enable_host_gcc" = xyes],
 	[AC_SUBST(enable_host_gcc, --enable-host-gcc)],
 	[AC_SUBST(enable_host_gcc, --disable-host-gcc)])
+
+AS_IF([test "x$host_toolchain" != x],
+	[AS_IF([test "x$enable_host_gcc" = xyes || test "x$enable_host_static_libs" = xyes || test "x$with_host" != xdefault],
+		[AC_MSG_ERROR([--with-host-toolchain does not work with --enable-host-gcc, --enable-host-static-libs or --with-host])])])
 
 AC_ARG_ENABLE(strip,
 	[AS_HELP_STRING([--enable-strip],

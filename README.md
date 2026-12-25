@@ -87,6 +87,23 @@ use only), lp64 lp64f lp64d (same but with 64-bit long and pointers).
 
 Note: If you're planning to use an external library that replaces part of newlib (for example `libgloss-htif`), [read the FAQ](#ensuring-code-model-consistency).
 
+### Host tools from pixi
+
+On Linux (x86-64 and AArch64), [pixi](https://pixi.sh) can provide the host
+compiler and the build tools, so the build does not depend on the packages of
+your system. It only needs `pixi`, `make`, `git`, `curl` and a shell:
+
+    ./configure --prefix=/opt/riscv --with-host-toolchain=pixi
+    make
+
+The host libraries, such as GMP, are built from source and linked statically,
+so the toolchain also runs on other systems with glibc 2.17 or later, such as
+CentOS 7. `make check-host-binaries` checks this for the installed programs.
+
+- GDB is built without Python.
+- The versions are in `scripts/host-toolchain/pixi.lock`, and everything is
+  installed in the build directory.
+
 ### Multilib
 
 Add `--enable-multilib` to build runtime libraries for both 32-bit and
