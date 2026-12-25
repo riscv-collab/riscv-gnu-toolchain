@@ -1,0 +1,138 @@
+"""Tests for how scripts/build-steps runs a step.  The commands of each step are
+covered by test/golden."""
+
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+BUILD = Path(__file__).resolve().parents[2] / "scripts" / "build-steps"
+sys.path.insert(0, str(BUILD))
+
+from config import Config, ConfigError  # noqa: E402
+from runner import make_options  # noqa: E402
+
+# A makefile that runs one step, given as Python code, the way Makefile.in does.
+MAKEFILE = """
+export RGT_MAKE = $(MAKE)
+export RGT_SECRET = x
+stamps/build-x:
+\t+%s step.py $@
+""" % sys.executable
+
+STEP = """
+import os, sys
+sys.path.insert(0, %r)
+from runner import run_step
+def step(run):
+    run.new_dir()
+    run.sh('''%s''')
+sys.exit(run_step(sys.argv[1], step, os.environ["RGT_MAKE"], os.environ))
+"""
+
+
+class StepTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.stamp = self.dir / "stamps" / "build-x"
+        (self.dir / "Makefile").write_text(MAKEFILE)
+
+    def start(self, command, *args):
+        (self.dir / "step.py").write_text(STEP % (str(BUILD), command))
+        env = {k: v for k, v in os.environ.items()
+               if k not in ("MAKEFLAGS", "MFLAGS", "MAKELEVEL")}
+        return subprocess.Popen(["make", *args, "stamps/build-x"],
+                                cwd=self.dir, env=env, universal_newlines=True,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+
+    def make(self, command, *args):
+        child = self.start(command, *args)
+        return child.communicate(timeout=60)[0], child.returncode
+
+    def test_success(self):
+        out, status = self.make("touch build-x/ran")
+        self.assertEqual(status, 0, out)
+        self.assertIn("touch build-x/ran", out)
+        self.assertTrue(self.stamp.exists())
+        self.assertTrue((self.dir / "build-x/ran").exists())
+
+    def test_failure_leaves_no_stamp(self):
+        out, status = self.make("exit 3")
+        self.assertEqual(status, 2)
+        self.assertIn("build-x: failed with status 3", out)
+        self.assertFalse(self.stamp.exists())
+
+    def test_settings_do_not_reach_the_build(self):
+        out, status = self.make("env | grep ^RGT_ && exit 1; true")
+        self.assertEqual(status, 0, out)
+
+    def test_dry_run(self):
+        out, status = self.make("touch build-x/ran", "-n")
+        self.assertEqual(status, 0, out)
+        self.assertIn("touch build-x/ran", out)
+        self.assertFalse((self.dir / "build-x").exists())
+        self.assertFalse(self.stamp.exists())
+
+    def test_touch(self):
+        out, status = self.make("touch build-x/ran", "-t")
+        self.assertEqual(status, 0, out)
+        self.assertTrue(self.stamp.exists())
+        self.assertFalse((self.dir / "build-x").exists())
+
+    def test_question(self):
+        self.assertNotEqual(self.make("touch build-x/ran", "-q")[1], 0)
+        self.assertFalse((self.dir / "build-x").exists())
+
+    def test_silent(self):
+        out, status = self.make("true build-x", "-s")
+        self.assertEqual((out, status), ("", 0))
+
+    def test_jobserver(self):
+        # Without it, the inner make warns and runs one job at a time.
+        (self.dir / "inner.mk").write_text(
+            "all: a b\n"
+            "a: ; @touch ran-a; for i in 1 2 3 4 5 6 7 8 9 10; do "
+            "[ -e ran-b ] && exit; sleep 1; done; exit 1\n"
+            "b: ; @touch ran-b\n")
+        out, status = self.make("make -f inner.mk", "-j2")
+        self.assertEqual(status, 0, out)
+        self.assertNotIn("jobserver", out)
+
+    def test_sigterm_stops_the_command(self):
+        child = self.start("echo $$ > pid; exec sleep 60")
+        pid = self.dir / "pid"
+        for _ in range(100):
+            if pid.exists() and pid.read_text():
+                break
+            time.sleep(0.1)
+        child.send_signal(signal.SIGTERM)
+        child.communicate(timeout=30)
+        self.assertFalse(self.stamp.exists())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid.read_text()), 0)
+
+
+class ConfigTest(unittest.TestCase):
+    def test_values(self):
+        config = Config({"RGT_A": " --x 'y z' ", "B": "1"})
+        self.assertEqual(config.A, "--x 'y z'")
+        with self.assertRaisesRegex(ConfigError, "BUILD_VARS"):
+            config.B
+
+    def test_make_options(self):
+        for flags, expected in [("", ""), ("ns -j4 -- A=b", "ns"),
+                                (" -j4", ""), ("A=n", ""), ("-- A=n", ""),
+                                ("--no-print-directory", "")]:
+            self.assertEqual(make_options({"MAKEFLAGS": flags}),
+                             set(expected), flags)
+
+
+if __name__ == "__main__":
+    unittest.main()
