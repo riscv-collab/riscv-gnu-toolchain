@@ -2,8 +2,38 @@
 AC_INIT([riscv-toolchain],[1.0])
 
 AC_PROG_CC
+AC_PROG_CXX
 AC_PROG_FGREP
 AC_PROG_GREP
+AC_CHECK_PROGS([AR], [ar])
+AC_CHECK_PROGS([NM], [nm])
+AC_CHECK_PROGS([RANLIB], [ranlib])
+AC_CHECK_PROGS([STRIP], [strip])
+AC_CHECK_PROGS([CMAKE], [cmake], [cmake])
+AC_CHECK_PROGS([MESON], [meson], [meson])
+AC_CHECK_PROGS([NINJA], [ninja], [ninja])
+AC_CHECK_PROGS([PYTHON3], [python3], [python3])
+
+# Print a command with absolute paths. It can have more than one program, such
+# as "ccache gcc".
+absolute_command () {
+  absolute=
+  for word in $[]1; do
+    AS_CASE([$word],
+      [-* | /* | ?:[[\\/]]*], [],
+      [*/*], [word=`pwd`/$word],
+      [path=`command -v "$word" 2>/dev/null`
+       AS_CASE([$path], [/*], [word=$path])])
+    absolute="$absolute$word "
+  done
+  echo "$absolute" | sed 's/ *$//'
+}
+
+# The build uses the programs that are found here, whatever PATH is later.
+m4_foreach_w([tool], [CC CXX AR NM RANLIB STRIP CMAKE MESON NINJA PYTHON3],
+  [tool=`absolute_command "$tool"`
+AC_MSG_NOTICE([using tool=$tool])
+])
 
 AC_PATH_PROG([BASH], [bash],
 	[AC_MSG_ERROR([bash not found])])
@@ -298,8 +328,19 @@ AC_ARG_WITH(host,
 	)
 
 AS_IF([test "x$with_host" != xdefault],
-	[AC_SUBST(configure_host,--host=$with_host)],
-	[AC_SUBST(configure_host,"")])
+	[AC_SUBST(configure_host,--host=$with_host)
+	 host_tool_prefix=$with_host-],
+	[AC_SUBST(configure_host,"")
+	 host_tool_prefix=])
+
+# With --with-host, CC and the like are for the machine that runs the build,
+# and these are for the machine that runs the toolchain.
+m4_foreach([tool], [[CC, gcc], [CXX, g++], [AR, ar], [NM, nm], [RANLIB, ranlib], [STRIP, strip]],
+  [AS_IF([test "x$host_tool_prefix" = x],
+	[HOST_[]m4_car(tool)=$m4_car(tool)],
+	[HOST_[]m4_car(tool)=`command -v ${host_tool_prefix}m4_unquote(m4_cdr(tool))`])
+AC_SUBST(HOST_[]m4_car(tool))
+])
 
 AC_ARG_WITH(system-zlib,
 	[AS_HELP_STRING([--without-system-zlib],

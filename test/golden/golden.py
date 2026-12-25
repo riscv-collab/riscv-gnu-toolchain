@@ -72,7 +72,8 @@ MAKE_VARS = ["LLVM_PARALLEL_JOBS=4", "SMOKE=smoke.py"]
 
 # Environment that the build sets for a step, logged when not empty.
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
-            "O", "ARCH", "PREFIX", "CROSS_COMPILE", "UCLIBC_EXTRA_CFLAGS",
+            "AR", "NM", "RANLIB", "STRIP", "CC_FOR_BUILD", "CXX_FOR_BUILD",
+            "BUILD_CC", "O", "ARCH", "PREFIX", "CROSS_COMPILE", "UCLIBC_EXTRA_CFLAGS",
             "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH"]
 
 # One fake program for all tools. It acts by the name it is called with.
@@ -157,6 +158,12 @@ def setup(work, tuples):
         f'if (ext_str == "{n}") {{}}\n' for n in names))
     for name in ["cmake", "ninja", "meson", "smoke.py"]:
         write(work / "tools" / name, tool, executable=True)
+
+    # Real tools, at the same path on every host.
+    for name in ["gcc", "g++", "ar", "nm", "ranlib", "strip", "python3"]:
+        write(work / "tools" / name,
+              f'#!/bin/sh\nexec "{shutil.which(name)}" "$@"\n',
+              executable=True)
 
     # A fixed commit, so that the GCC package version is stable.
     git_env = {"PATH": os.environ["PATH"], "HOME": str(work),

@@ -4,6 +4,7 @@ import re
 import shlex
 from os.path import realpath
 
+from host_tools import host_env
 from runner import join_flags
 
 
@@ -38,7 +39,7 @@ def newlib_build(run, config, prefix, optimize, flags):
         'CFLAGS_FOR_TARGET="%s"' % (optimize + config.CFLAGS_FOR_TARGET),
         'CXXFLAGS_FOR_TARGET="%s"' % (optimize + config.CXXFLAGS_FOR_TARGET),
         config.NEWLIB_TARGET_FLAGS,
-    ])
+    ], env=host_env(config))
     run.make_install("install")
 
 
@@ -95,8 +96,8 @@ def picolibc(run, config):
     run.write("cross.txt", picolibc_cross_file(
         config.PICOLIBC_TUPLE, config.INSTALL_DIR,
         shlex.split(config.CFLAGS_FOR_TARGET)))
-    run.sh(join_flags("meson setup %s %s" % (run.name,
-                                                 config.PICOLIBC_SRCDIR), [
+    run.sh(join_flags("%s setup %s %s" % (config.MESON, run.name,
+                                          config.PICOLIBC_SRCDIR), [
         "--cross-file %s/cross.txt" % run.name,
         "--buildtype=minsize",
         "--prefix=" + prefix,
@@ -107,7 +108,7 @@ def picolibc(run, config):
         "-Dtests=false",
         config.PICOLIBC_TARGET_FLAGS,
     ]))
-    run.sh("ninja -C %s install" % run.name)
+    run.sh("%s -C %s install" % (config.NINJA, run.name))
 
 
 def picolibc_cross_file(triple, install_dir, cflags):
@@ -148,7 +149,7 @@ def install_headers(run, config, src, triple, cc):
         "--with-headers=" + config.LINUX_HEADERS_SRCDIR,
         "--disable-multilib",
         "--enable-kernel=3.0.0",
-    ], env='CC="%s"' % cc)
+    ], env='CC="%s" BUILD_CC="%s"' % (cc, config.BUILD_CC))
     run.make("install-headers")
 
 
@@ -180,8 +181,9 @@ def glibc(run, config, multilib):
         "--libdir=/usr/lib" + suffix,
         "libc_cv_slibdir=/lib" + suffix,
         "libc_cv_rtlddir=/lib",
-    ], env=target_env(config, config.GLIBC_CC_FOR_TARGET,
-                      "this-is-not-the-compiler-youre-looking-for", flags))
+    ], env='BUILD_CC="%s" ' % config.BUILD_CC + target_env(
+        config, config.GLIBC_CC_FOR_TARGET,
+        "this-is-not-the-compiler-youre-looking-for", flags))
     run.make()
     install_in_sysroot(run, config, "install_root=" + config.SYSROOT)
 
@@ -230,7 +232,8 @@ DEVEL_PREFIX="/usr"
         "ARCH=riscv" + config.XLEN,
         "CROSS_COMPILE=%s-" % config.UCLIBC_TUPLE,
     ]
-    make = "%s -C %s " % (config.MAKE, config.UCLIBC_SRCDIR)
+    make = '%s -C %s HOSTCC="%s" ' % (config.MAKE, config.UCLIBC_SRCDIR,
+                                      config.BUILD_CC)
     run.sh(join_flags(env[0], [*env[1:], make + "olddefconfig"]))
     run.sh(join_flags(env[0], [
         *env[1:],

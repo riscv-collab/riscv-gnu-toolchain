@@ -79,9 +79,10 @@ class Runner:
         if not self.dry_run:
             path.write_text(text)
 
-    def cmake(self, src, flags):
-        """Run cmake for SRC in the build directory."""
-        self.sh("cd %s && %s" % (self.name, join_flags("cmake " + src, flags)))
+    def cmake(self, cmake, src, flags, env=""):
+        """Run CMAKE for SRC in the build directory."""
+        command = (env + " " + cmake + " " + src).strip()
+        self.sh("cd %s && %s" % (self.name, join_flags(command, flags)))
 
     def make(self, *args, prefix=""):
         """Run make in the build directory."""

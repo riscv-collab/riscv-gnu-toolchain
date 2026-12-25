@@ -192,6 +192,10 @@ LLVM_EXTRA_CONFIGURE_FLAGS, LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS,
 QEMU_EXTRA_CONFIGURE_FLAGS```.
 Example: ```GCC_EXTRA_CONFIGURE_FLAGS=--with-gmp=/opt/gmp make linux```
 
+The build uses the host tools that configure finds, by absolute path, so a later
+change of `PATH` does not change them. To choose the compiler, pass it to
+configure: `./configure CC=gcc-13 CXX=g++-13`.
+
 #### Set default ISA spec version
 
 `--with-isa-spec=` can specify the default version of the RISC-V Unprivileged
