@@ -16,6 +16,7 @@ sys.path.insert(0, str(BUILD))
 
 from config import Config, ConfigError  # noqa: E402
 from host_libs import GNU, GNU_MIRROR, fetch  # noqa: E402
+from memory import GIB, cgroup_limits, job_limit  # noqa: E402
 from runner import Runner, StepError, make_options  # noqa: E402
 
 # A makefile that runs one step, given as Python code, the way Makefile.in does.
@@ -168,6 +169,30 @@ class ConfigTest(unittest.TestCase):
                                 ("--no-print-directory", "")]:
             self.assertEqual(make_options({"MAKEFLAGS": flags}),
                              set(expected), flags)
+
+
+class MemoryTest(unittest.TestCase):
+    def test_job_limit(self):
+        for memory, jobs in [(184 * GIB, "46"), (15 * GIB, "3"), (GIB, "1"),
+                             (None, "")]:
+            self.assertEqual(job_limit(4 * GIB, memory), jobs)
+
+    def test_cgroup_limits(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(cgroup_limits(tmp), [])
+            (root / "proc/self").mkdir(parents=True)
+            group = root / "sys/fs/cgroup/a.slice/b"
+            group.mkdir(parents=True)
+            (group / "memory.max").write_text("max\n")
+            (group.parent / "memory.max").write_text("8192\n")
+            for path, limits in [("/a.slice/b", [8192]), ("/a.slice", [8192]),
+                                 ("/", [])]:
+                (root / "proc/self/cgroup").write_text("0::%s\n" % path)
+                self.assertEqual(cgroup_limits(tmp), limits, path)
+            # A container sees its own group at the top.
+            (root / "sys/fs/cgroup/memory.max").write_text("4096\n")
+            self.assertEqual(cgroup_limits(tmp), [4096])
 
 
 if __name__ == "__main__":

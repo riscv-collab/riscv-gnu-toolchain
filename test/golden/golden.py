@@ -313,6 +313,8 @@ def record(name):
         build = work / "build"
         # Nothing else from the caller's environment may reach the build.
         env = {"HOME": str(work), "LC_ALL": "C", "TMPDIR": str(work),
+               # The default depends on the memory of the host.
+               "FLANG_PARALLEL_COMPILE_JOBS": "2",
                "PATH": f"{work}/tools:/usr/local/bin:/usr/bin:/bin"}
         srcs = [f"--with-{s}-src={work}/src/{s}" for s in SOURCES]
         srcs.append(f"--with-linux-headers-src={work}/src/linux-headers/include")

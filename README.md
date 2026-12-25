@@ -548,6 +548,10 @@ The LLVM builds use the `Ninja` CMake generator by default. Set
 make -j$(nproc) LLVM_GENERATOR="Unix Makefiles" all
 ```
 
+Some Flang sources need a lot of memory to compile, so with `Ninja` the build
+runs at most one Flang job for each 4 GiB of memory. Set
+`FLANG_PARALLEL_COMPILE_JOBS` to choose another number.
+
 Below are examples how to build a rv64gc Linux/newlib toolchain with LLVM support,
 how to use it to build a C and a C++ application using clang, and how to
 execute the generated binaries using QEMU.
