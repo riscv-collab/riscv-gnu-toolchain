@@ -274,6 +274,16 @@ only maintained for qemu.Other simulators might get extra failures.
 The `make check` and `make report` targets are wired only for the Newlib
 and Linux/glibc toolchains.
 
+#### Smoke test
+
+    make check-smoke
+
+This builds a few small C and C++ programs with each multilib of the installed
+toolchain, and runs them on the simulator. It takes seconds, once the simulator
+is built, and works for every C library. The picolibc programs are only built.
+Problems that we know about are listed in `test/smoke/smoke.py`, and show up as
+`XFAIL`.
+
 #### Tests of this repository
 
 These check the build scripts themselves. They take a few seconds and need no

@@ -29,7 +29,8 @@ CHECK = ["check-gcc", "check-binutils", "check-gdb", "check-dhrystone"]
 
 # name -> (configure options, make goals)
 CONFIGS = {
-    "newlib": ([], ["all", *CHECK, "check-gcc-newlib-nano"]),
+    "newlib": ([], ["all", *CHECK, "check-gcc-newlib-nano",
+                    "check-smoke"]),
     "newlib-multilib": (["--enable-multilib"], ["all", "check-gcc"]),
     "newlib-multilib-generator": (
         ["--with-multilib-generator=rv32imac-ilp32--;rv64gc-lp64d--",
@@ -37,9 +38,10 @@ CONFIGS = {
     "newlib-rv32e": (["--with-arch=rv32emac"], ["all"]),
     "newlib-big-endian": (["--with-endian=big"], ["all"]),
     "newlib-spike": (["--with-sim=spike", "--enable-multilib"],
-                     ["all", "check-gcc"]),
+                     ["all", "check-gcc", "check-smoke"]),
     "newlib-llvm": (["--enable-llvm"], ["all"]),
-    "linux": (["--enable-linux"], ["all", *CHECK, "check-glibc-linux"]),
+    "linux": (["--enable-linux"], ["all", *CHECK, "check-glibc-linux",
+                                    "check-smoke"]),
     "linux-multilib": (["--enable-linux", "--enable-multilib"],
                        ["all", "check-gcc"]),
     "linux-rv32": (["--enable-linux", "--with-arch=rv32gc"], ["all"]),
@@ -55,17 +57,18 @@ CONFIGS = {
          "--with-target-cxxflags=-DCXX_FLAG",
          "--with-extra-multilib-test=rv64gcv-lp64d"],
         ["all", "check-gcc", "build-sim"]),
-    "musl": (["--enable-musl"], ["all"]),
+    "musl": (["--enable-musl"], ["all", "check-smoke"]),
     "musl-llvm": (["--enable-musl", "--enable-llvm"], ["all"]),
-    "uclibc": (["--enable-uclibc"], ["all"]),
-    "picolibc": (["--enable-picolibc"], ["all"]),
+    "uclibc": (["--enable-uclibc"], ["all", "check-smoke"]),
+    "picolibc": (["--enable-picolibc"], ["all", "check-smoke"]),
 }
 
 SOURCES = ["gcc", "binutils", "newlib", "picolibc", "glibc", "musl", "uclibc",
            "gdb", "qemu", "spike", "pk", "llvm", "dejagnu"]
 
-# Make variables passed to every build, to keep the log independent of -j.
-MAKE_VARS = ["LLVM_PARALLEL_JOBS=4"]
+# Make variables passed to every build, to keep the log independent of -j and
+# to log the smoke test instead of running it.
+MAKE_VARS = ["LLVM_PARALLEL_JOBS=4", "SMOKE=smoke.py"]
 
 # Environment that the build sets for a step, logged when not empty.
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
@@ -152,7 +155,7 @@ def setup(work, tuples):
         f'MULTI_EXT_CFG_BOOL("{n}", ext_{n}, false),\n' for n in names))
     write(work / "src/spike/disasm/isa_parser.cc", "".join(
         f'if (ext_str == "{n}") {{}}\n' for n in names))
-    for name in ["cmake", "ninja", "meson"]:
+    for name in ["cmake", "ninja", "meson", "smoke.py"]:
         write(work / "tools" / name, tool, executable=True)
 
     # A fixed commit, so that the GCC package version is stable.

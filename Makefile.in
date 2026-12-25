@@ -366,6 +366,11 @@ check-gdb-linux: stamps/check-gdb-linux
 check-gdb-newlib: stamps/check-gdb-newlib
 check-gdb-newlib-nano: stamps/check-gdb-newlib-nano
 
+SMOKE ?= $(srcdir)/test/smoke/smoke.py
+SMOKE_TARGETS := $(addprefix check-smoke-,newlib linux musl uclibc picolibc)
+.PHONY: check-smoke $(SMOKE_TARGETS)
+check-smoke: check-smoke-@default_target@
+
 .PHONY: report
 report: report-@default_target@
 .PHONY: report-linux report-newlib report-newlib-nano
@@ -421,11 +426,14 @@ ifeq ($(SIM),gdb)
 # Using gdb simulator.
 SIM_PATH:=$(INSTALL_DIR)/bin
 SIM_PREPARE:=
+SMOKE_RUN = $(INSTALL_DIR)/bin/$(NEWLIB_TUPLE)-run
 else
 $(error "Only support SIM=spike, SIM=gdb or SIM=qemu (default).")
 endif
 endif
 endif
+
+SMOKE_RUN ?= $(srcdir)/scripts/riscv-exec/riscv-exec --backend=$(SIM)
 
 build-sim: $(SIM_STAMP)
 
@@ -1577,6 +1585,20 @@ stamps/build-dejagnu: $(DEJAGNU_SRCDIR) $(DEJAGNU_SRC_GIT) $(PREPARATION_STAMP)
 	$(MAKE) -C $(notdir $@) install
 	mkdir -p $(dir $@)
 	date > $@
+
+# Build and run a few small programs with the installed toolchain.
+check-smoke-newlib: SMOKE_TUPLE := $(NEWLIB_TUPLE)
+check-smoke-linux: SMOKE_TUPLE := $(LINUX_TUPLE)
+check-smoke-musl: SMOKE_TUPLE := $(MUSL_TUPLE)
+check-smoke-uclibc: SMOKE_TUPLE := $(UCLIBC_TUPLE)
+check-smoke-picolibc: SMOKE_TUPLE := $(PICOLIBC_TUPLE)
+check-smoke-newlib: stamps/merge-newlib-nano
+# The picolibc programs are only built.
+$(filter-out %-picolibc,$(SMOKE_TARGETS)): $(SIM_STAMP)
+$(SMOKE_TARGETS): check-smoke-%: stamps/build-gcc-%-stage2
+	$(SIM_PREPARE) $(SMOKE) --libc=$* \
+		--cc=$(INSTALL_DIR)/bin/$(SMOKE_TUPLE)-gcc \
+		--run="$(SMOKE_RUN)" --out=build-smoke-$*
 
 stamps/check-gcc-newlib: stamps/build-gcc-newlib-stage2 $(SIM_STAMP) stamps/build-dejagnu
 	$(SIM_PREPARE) $(MAKE) -C build-gcc-newlib-stage2 check-gcc "RUNTESTFLAGS=$(RUNTESTFLAGS) --target_board='$(NEWLIB_TARGET_BOARDS)'"
