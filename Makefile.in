@@ -543,34 +543,27 @@ $(srcdir)/%/.git:
 	flock `git rev-parse --git-dir`/config git submodule init $(dir $@) && \
 	flock `git rev-parse --git-dir`/config git submodule update --progress --depth 1 $(dir $@)
 
-stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--prefix=$(builddir)/install-host-gcc \
-		@with_system_zlib@ \
-		--enable-languages=c,c++ \
-		--disable-bootstrap \
-		--disable-multilib
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
 #
 # Steps that scripts/build-steps runs. The rules here only say what a step needs.
 #
 
 WITH_GUILE := @with_guile@
+WITH_SYSTEM_ZLIB := @with_system_zlib@
+NEED_GCC_EXTERNAL_LIBRARIES := @NEED_GCC_EXTERNAL_LIBRARIES@
 
 # The settings that scripts/build-steps gets, as RGT_<name>.
-BUILD_VARS := MAKE INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_HOST \
-	NEWLIB_TUPLE LINUX_TUPLE MUSL_TUPLE UCLIBC_TUPLE \
+BUILD_VARS := MAKE builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_HOST \
+	NEWLIB_TUPLE PICOLIBC_TUPLE LINUX_TUPLE MUSL_TUPLE UCLIBC_TUPLE \
 	NEWLIB_CC_FOR_TARGET GLIBC_CC_FOR_TARGET MUSL_CC_FOR_TARGET \
 	UCLIBC_CC_FOR_TARGET \
-	WITH_ABI WITH_ARCH WITH_ISA_SPEC WITH_GUILE MULTILIB_FLAGS \
+	WITH_ABI WITH_ARCH WITH_TUNE WITH_ISA_SPEC WITH_GUILE WITH_SYSTEM_ZLIB \
+	MULTILIB_FLAGS CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET \
 	BINUTILS_SRCDIR BINUTILS_TARGET_FLAGS BINUTILS_NATIVE_FLAGS \
-	GDB_SRCDIR GDB_TARGET_FLAGS
+	GDB_SRCDIR GDB_TARGET_FLAGS \
+	GCC_SRCDIR gccsrcdir GCCPKGVER NEED_GCC_EXTERNAL_LIBRARIES \
+	ENABLED_LANGUAGES ENABLE_DEFAULT_PIE ENABLE_LIBSANITIZER \
+	GCC_CHECKING_FLAGS GCC_MULTILIB_FLAGS GCC_WITH_SPECS \
+	HOST_STATIC_LIB_FLAGS GCC_EXTRA_CONFIGURE_FLAGS
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
 BUILD_STEP = $(srcdir)/scripts/build-steps/run.py $@
@@ -592,6 +585,35 @@ stamps/build-binutils-linux-native: stamps/build-gcc-linux-stage2
 
 $(addprefix stamps/build-gdb-,newlib linux musl uclibc): \
 		$(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
+	+$(BUILD_STEP)
+
+# GCC is built twice: stage 1 builds the C library, and stage 2 is the final
+# compiler, built with that library.
+GCC_LIBCS := newlib picolibc linux musl uclibc
+
+$(GCC_LIBCS:%=stamps/build-gcc-%-stage1): stamps/build-gcc-%-stage1: \
+		$(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-%
+	+$(BUILD_STEP)
+
+$(patsubst %,stamps/build-gcc-%-stage1,linux musl uclibc): \
+		stamps/build-linux-headers
+
+$(GCC_LIBCS:%=stamps/build-gcc-%-stage2): $(GCC_SRCDIR) $(GCC_SRC_GIT)
+	+$(BUILD_STEP)
+
+stamps/build-gcc-newlib-stage2: stamps/build-newlib stamps/merge-newlib-nano
+stamps/build-gcc-picolibc-stage2: stamps/build-picolibc
+stamps/build-gcc-linux-stage2: stamps/build-glibc-linux-headers \
+		$(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
+stamps/build-gcc-musl-stage2: stamps/build-musl-linux \
+		stamps/build-musl-linux-headers
+stamps/build-gcc-uclibc-stage2: stamps/build-uclibc-linux
+
+stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) \
+		stamps/build-gcc-linux-stage2 stamps/build-binutils-linux-native
+	+$(BUILD_STEP)
+
+stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
 
 #
@@ -646,158 +668,9 @@ endif
 	+flock $(SYSROOT)/.lock $(MAKE) -C $(notdir $@) install install_root=$(SYSROOT)
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-gcc-linux-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-linux \
-                               stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--with-newlib \
-		--without-headers \
-		--disable-shared \
-		--disable-threads \
-		@with_system_zlib@ \
-		--enable-tls \
-		--enable-languages=c \
-		--disable-libatomic \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		$(MULTILIB_FLAGS) \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true $(INSTALL_TARGET)-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-target-libgcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true install-target-libgcc
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gcc-linux-stage2: ENABLED_LANGUAGES?="c,c++,fortran"
-stamps/build-gcc-linux-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) $(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES)) \
-                               stamps/build-glibc-linux-headers
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
-		--enable-shared \
-		--enable-tls \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		$(ENABLE_LIBSANITIZER) \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		$(MULTILIB_FLAGS) \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(GCC_WITH_SPECS) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	cp -a $(INSTALL_DIR)/$(LINUX_TUPLE)/lib* $(SYSROOT)
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gcc-linux-native: ENABLED_LANGUAGES?="c,c++,fortran"
-stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-gcc-linux-stage2 stamps/build-binutils-linux-native
-	if test -f $</contrib/download_prerequisites; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--host=$(LINUX_TUPLE) \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR)/native \
-		--without-system-zlib \
-		--enable-shared \
-		--enable-tls \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-nls \
-		--disable-bootstrap \
-                --with-native-system-header-dir=$(INSTALL_DIR)/native/include \
-		$(GCC_CHECKING_FLAGS) \
-		$(MULTILIB_FLAGS) \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	cp -a $(INSTALL_DIR)/$(LINUX_TUPLE)/lib* $(SYSROOT)
-	mkdir -p $(dir $@) && touch $@
-
 #
 # NEWLIB
 #
-
-stamps/build-gcc-newlib-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-newlib
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--disable-shared \
-		--disable-threads \
-		--disable-tls \
-		--enable-languages=c,c++ \
-		@with_system_zlib@ \
-		--with-newlib \
-		--with-sysroot=$(INSTALL_DIR)/$(NEWLIB_TUPLE) \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-tm-clone-registry \
-		--src=$(gccsrcdir) \
-		$(GCC_CHECKING_FLAGS) \
-		$(GCC_MULTILIB_FLAGS) \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-Os $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-Os $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@) all-gcc
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)-gcc
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-newlib: $(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT) stamps/build-gcc-newlib-stage1
 	rm -rf $@ $(notdir $@)
@@ -870,89 +743,9 @@ stamps/merge-newlib-nano: stamps/build-newlib-nano stamps/build-newlib
 		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/include/newlib-nano/newlib.h; \
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-gcc-newlib-stage2: ENABLED_LANGUAGES?="c,c++"
-stamps/build-gcc-newlib-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-newlib \
-		stamps/merge-newlib-nano
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--disable-shared \
-		--disable-threads \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
-		--enable-tls \
-		--with-newlib \
-		--with-sysroot=$(INSTALL_DIR)/$(NEWLIB_TUPLE) \
-		--with-native-system-header-dir=/include \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-tm-clone-registry \
-		--src=$(gccsrcdir) \
-		$(GCC_CHECKING_FLAGS) \
-		$(GCC_MULTILIB_FLAGS) \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(GCC_WITH_SPECS) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-Os $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-Os $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
 #
 # PICOLIBC
 #
-
-GCC_PICOLIBC_CONFIGURE_FLAGS = \
-		--target=$(PICOLIBC_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--disable-shared \
-		--disable-threads \
-		@with_system_zlib@ \
-		--enable-tls \
-		--with-newlib \
-		--with-picolibc \
-		--with-sysroot=$(INSTALL_DIR)/$(PICOLIBC_TUPLE) \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-tm-clone-registry \
-		--src=$(gccsrcdir) \
-		$(GCC_CHECKING_FLAGS) \
-		--disable-multilib \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC)
-
-stamps/build-gcc-picolibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-picolibc
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		$(GCC_PICOLIBC_CONFIGURE_FLAGS) \
-		--enable-languages=c,c++ \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-Os $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-Os $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@) all-gcc
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)-gcc
-	mkdir -p $(dir $@) && touch $@
 
 # Meson needs a cross file describing the toolchain; generate it inline
 # from the target tuple.  Target flags (code model included) come from
@@ -997,67 +790,9 @@ stamps/build-picolibc: $(PICOLIBC_SRCDIR) $(PICOLIBC_SRC_GIT) stamps/build-gcc-p
 	ninja -C $(notdir $@) install
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-gcc-picolibc-stage2: ENABLED_LANGUAGES?="c,c++"
-stamps/build-gcc-picolibc-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-picolibc
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		$(GCC_PICOLIBC_CONFIGURE_FLAGS) \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--with-pkgversion="$(GCCPKGVER)" \
-		--with-native-system-header-dir=/include \
-		$(GCC_WITH_SPECS) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-Os $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-Os $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
 #
 # MUSL
 #
-
-stamps/build-gcc-musl-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-musl \
-                               stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(MUSL_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--without-headers \
-		--disable-shared \
-		--disable-threads \
-		@with_system_zlib@ \
-		--enable-tls \
-		--enable-languages=c \
-		--disable-libatomic \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		--disable-multilib \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true $(INSTALL_TARGET)-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-target-libgcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true install-target-libgcc
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-musl-linux-headers: $(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-stage1
 	rm -rf $@ $(notdir $@)
@@ -1095,90 +830,9 @@ stamps/build-musl-linux: $(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-st
 	find $(SYSROOT)/lib -name 'ld-musl-*' -exec ln -sf libc.so {} \;
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-gcc-musl-stage2: ENABLED_LANGUAGES?="c,c++"
-stamps/build-gcc-musl-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-musl-linux \
-                               stamps/build-musl-linux-headers
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	# Disable libsanitizer for now
-	# https://github.com/google/sanitizers/issues/1080
-	cd $(notdir $@) && $</configure \
-		--target=$(MUSL_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
-		--enable-shared \
-		--enable-tls \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libsanitizer \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		--disable-multilib \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(GCC_WITH_SPECS) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	cp -a $(INSTALL_DIR)/$(MUSL_TUPLE)/lib* $(SYSROOT)
-	mkdir -p $(dir $@) && touch $@
-
 #
 # UCLIBC
 #
-
-stamps/build-gcc-uclibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-uclibc \
-                               stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(UCLIBC_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--without-headers \
-		--disable-shared \
-		--disable-threads \
-		@with_system_zlib@ \
-		--enable-tls \
-		--enable-languages=c \
-		--disable-libatomic \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libgomp \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		--disable-multilib \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true $(INSTALL_TARGET)-gcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true all-target-libgcc
-	$(MAKE) -C $(notdir $@) inhibit-libc=true install-target-libgcc
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) stamps/build-gcc-uclibc-stage1
 	rm -rf $@ $(notdir $@)
@@ -1212,45 +866,6 @@ stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) stamps/build-gcc-u
 	ln -f $(SYSROOT)/usr/lib/crt1.o $(SYSROOT)/usr/lib/Scrt1.o
 
 	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gcc-uclibc-stage2: ENABLED_LANGUAGES?="c,c++"
-stamps/build-gcc-uclibc-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-uclibc-linux
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(UCLIBC_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
-		--enable-tls \
-		--enable-languages=$(ENABLED_LANGUAGES) \
-		--disable-shared \
-		--disable-libmudflap \
-		--disable-libssp \
-		--disable-libquadmath \
-		--disable-libsanitizer \
-		--disable-nls \
-		--disable-bootstrap \
-		--src=$(gccsrcdir) \
-		$(ENABLE_DEFAULT_PIE) \
-		$(GCC_CHECKING_FLAGS) \
-		--disable-multilib \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_TUNE) \
-		$(WITH_ISA_SPEC) \
-		$(GCC_WITH_SPECS) \
-		$(HOST_STATIC_LIB_FLAGS) \
-		$(GCC_EXTRA_CONFIGURE_FLAGS) \
-		CFLAGS_FOR_TARGET="-O2 $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 $(CXXFLAGS_FOR_TARGET)"
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	cp -a $(INSTALL_DIR)/$(UCLIBC_TUPLE)/lib* $(SYSROOT)
-	mkdir -p $(dir $@) && touch $@
-
 
 stamps/build-spike: $(SPIKE_SRCDIR) $(SPIKE_SRC_GIT) $(PREPARATION_STAMP)
 	rm -rf $@ $(notdir $@)
