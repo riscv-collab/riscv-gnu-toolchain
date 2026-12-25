@@ -159,7 +159,6 @@ NEWLIB_NANO_TARGET_BOARDS ?= $(shell $(srcdir)/scripts/generate_target_board \
   --cmodel $(shell echo @cmodel@ | cut -d '=' -f2) \
   --build-arch-abi "$(NEWLIB_MULTILIB_NAMES)" \
   --extra-test-arch-abi-flags-list "$(EXTRA_MULTILIB_TEST)")
-NEWLIB_CC_FOR_MULTILIB_INFO := $(NEWLIB_CC_FOR_TARGET)
 
 PICOLIBC_TARGET_FLAGS := $(PICOLIBC_TARGET_FLAGS_EXTRA)
 
@@ -407,7 +406,11 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	LLVM_PARALLEL_LINK_JOBS FLANG_PARALLEL_COMPILE_JOBS \
 	LLVM_CC_FOR_TARGET LLVM_CXX_FOR_TARGET LLVM_CFLAGS_FOR_TARGET \
 	LLVM_CXXFLAGS_FOR_TARGET LLVM_ASMFLAGS_FOR_TARGET \
-	LLVM_EXTRA_CONFIGURE_FLAGS LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS
+	LLVM_EXTRA_CONFIGURE_FLAGS LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS \
+	NEWLIB_SRCDIR NEWLIB_TARGET_FLAGS PICOLIBC_SRCDIR \
+	PICOLIBC_TARGET_FLAGS GLIBC_SRCDIR GLIBC_TARGET_FLAGS ENDIAN_POSTFIX \
+	MUSL_SRCDIR MUSL_TARGET_FLAGS MUSL_CXX_FOR_TARGET UCLIBC_SRCDIR \
+	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
 BUILD_STEP = $(srcdir)/scripts/build-steps/run.py $@
@@ -441,6 +444,30 @@ $(GCC_LIBCS:%=stamps/build-gcc-%-stage1): stamps/build-gcc-%-stage1: \
 
 $(patsubst %,stamps/build-gcc-%-stage1,linux musl uclibc): \
 		stamps/build-linux-headers
+
+stamps/build-newlib stamps/build-newlib-nano: \
+		$(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT) stamps/build-gcc-newlib-stage1
+	+$(BUILD_STEP)
+
+stamps/merge-newlib-nano: stamps/build-newlib-nano stamps/build-newlib
+	+$(BUILD_STEP)
+
+stamps/build-picolibc: $(PICOLIBC_SRCDIR) $(PICOLIBC_SRC_GIT) \
+		stamps/build-gcc-picolibc-stage1
+	+$(BUILD_STEP)
+
+stamps/build-glibc-linux-headers \
+$(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES)): \
+		$(GLIBC_SRCDIR) $(GLIBC_SRC_GIT) stamps/build-gcc-linux-stage1
+	+$(BUILD_STEP)
+
+stamps/build-musl-linux stamps/build-musl-linux-headers: \
+		$(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-stage1
+	+$(BUILD_STEP)
+
+stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) \
+		stamps/build-gcc-uclibc-stage1
+	+$(BUILD_STEP)
 
 $(GCC_LIBCS:%=stamps/build-gcc-%-stage2): $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
@@ -479,257 +506,6 @@ stamps/build-pk32 stamps/build-pk64: $(PK_SRCDIR) $(PK_SRC_GIT) \
 
 stamps/build-dejagnu: $(DEJAGNU_SRCDIR) $(DEJAGNU_SRC_GIT) $(PREPARATION_STAMP)
 	+$(BUILD_STEP)
-
-#
-# GLIBC
-#
-
-stamps/build-glibc-linux-headers: $(GLIBC_SRCDIR) $(GLIBC_SRC_GIT) stamps/build-gcc-linux-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && CC="$(GLIBC_CC_FOR_TARGET)" $</configure \
-		--host=$(LINUX_TUPLE) \
-		--prefix=$(SYSROOT)/usr \
-		--enable-shared \
-		--with-headers=$(LINUX_HEADERS_SRCDIR) \
-		--disable-multilib \
-		--enable-kernel=3.0.0
-	$(MAKE) -C $(notdir $@) install-headers
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-glibc-linux-%: $(GLIBC_SRCDIR) $(GLIBC_SRC_GIT) stamps/build-gcc-linux-stage1
-ifeq ($(MULTILIB_FLAGS),--enable-multilib)
-	$(eval $@_ARCH := $(word 4,$(subst -, ,$@)))
-	$(eval $@_ABI := $(word 5,$(subst -, ,$@)))
-else
-	$(eval $@_ARCH := )
-	$(eval $@_ABI := )
-endif
-	$(eval $@_LIBDIRSUFFIX := $(if $($@_ABI),$(shell echo $($@_ARCH) | sed 's/.*rv\([0-9]*\).*/\1/')/$($@_ABI),))
-	$(eval $@_XLEN := $(if $($@_ABI),$(shell echo $($@_ARCH) | sed 's/.*rv\([0-9]*\).*/\1/'),$(XLEN)))
-	$(eval $@_CFLAGS := $(if $($@_ABI),-march=$($@_ARCH) -mabi=$($@_ABI),))
-	$(eval $@_LIBDIROPTS := $(if $@_LIBDIRSUFFIX,--libdir=/usr/lib$($@_LIBDIRSUFFIX) libc_cv_slibdir=/lib$($@_LIBDIRSUFFIX) libc_cv_rtlddir=/lib,))
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && \
-		CC="$(GLIBC_CC_FOR_TARGET) $($@_CFLAGS)" \
-		CXX="this-is-not-the-compiler-youre-looking-for" \
-		CFLAGS="$(CFLAGS_FOR_TARGET) -O2 $($@_CFLAGS)" \
-		CXXFLAGS="$(CXXFLAGS_FOR_TARGET) -O2 $($@_CFLAGS)" \
-		ASFLAGS="$(ASFLAGS_FOR_TARGET) $($@_CFLAGS)" \
-		$</configure \
-		--host=$(call make_tuple,$($@_XLEN),linux-gnu) \
-		--prefix=/usr \
-		--disable-werror \
-		--enable-shared \
-		--enable-obsolete-rpc \
-		--with-headers=$(LINUX_HEADERS_SRCDIR) \
-		$(MULTILIB_FLAGS) \
-		--enable-kernel=3.0.0 \
-		$(GLIBC_TARGET_FLAGS) \
-		$($@_LIBDIROPTS)
-	$(MAKE) -C $(notdir $@)
-	+flock $(SYSROOT)/.lock $(MAKE) -C $(notdir $@) install install_root=$(SYSROOT)
-	mkdir -p $(dir $@) && touch $@
-
-#
-# NEWLIB
-#
-
-stamps/build-newlib: $(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT) stamps/build-gcc-newlib-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--enable-newlib-io-long-double \
-		--enable-newlib-io-long-long \
-		--enable-newlib-io-c99-formats \
-		--enable-newlib-register-fini \
-		CFLAGS_FOR_TARGET="-O2 -D_POSIX_MODE -ffunction-sections -fdata-sections $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-O2 -D_POSIX_MODE -ffunction-sections -fdata-sections $(CXXFLAGS_FOR_TARGET)" \
-		$(NEWLIB_TARGET_FLAGS)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) install
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-newlib-nano: $(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT) stamps/build-gcc-newlib-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(builddir)/install-newlib-nano \
-		--enable-newlib-reent-small \
-		--disable-newlib-fvwrite-in-streamio \
-		--disable-newlib-fseek-optimization \
-		--disable-newlib-wide-orient \
-		--enable-newlib-nano-malloc \
-		--disable-newlib-unbuf-stream-opt \
-		--enable-lite-exit \
-		--enable-newlib-global-atexit \
-		--enable-newlib-nano-formatted-io \
-		--disable-newlib-supplied-syscalls \
-		--disable-nls \
-		CFLAGS_FOR_TARGET="-Os -ffunction-sections -fdata-sections $(CFLAGS_FOR_TARGET)" \
-		CXXFLAGS_FOR_TARGET="-Os -ffunction-sections -fdata-sections $(CXXFLAGS_FOR_TARGET)" \
-		$(NEWLIB_TARGET_FLAGS)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) install
-	mkdir -p $(dir $@) && touch $@
-
-stamps/merge-newlib-nano: stamps/build-newlib-nano stamps/build-newlib
-# Copy nano library files into newlib install dir.
-	if [ -f $(INSTALL_DIR)/bin/$(NEWLIB_TUPLE)-gcc ] ; then \
-		export NEWLIB_CC_FOR_MULTILIB_INFO="$(INSTALL_DIR)/bin/$(NEWLIB_TUPLE)-gcc"; \
-	else \
-		export NEWLIB_CC_FOR_MULTILIB_INFO="$(NEWLIB_CC_FOR_TARGET)"; \
-	fi
-	set -e; \
-        for ml in `${NEWLIB_CC_FOR_MULTILIB_INFO} --print-multi-lib`; \
-	do \
-	    mld=`echo $${ml} | sed -e 's/;.*$$//'`; \
-	    cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/lib/$${mld}/libc.a \
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/lib/$${mld}/libc_nano.a; \
-	    cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/lib/$${mld}/libm.a \
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/lib/$${mld}/libm_nano.a; \
-	    cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/lib/$${mld}/libg.a \
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/lib/$${mld}/libg_nano.a; \
-	    cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/lib/$${mld}/libgloss.a\
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/lib/$${mld}/libgloss_nano.a; \
-	    cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/lib/$${mld}/crt0.o\
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/lib/$${mld}/crt0.o; \
-	done
-# Copy nano header files into newlib install dir.
-	mkdir -p $(INSTALL_DIR)/$(NEWLIB_TUPLE)/include/newlib-nano; \
-	cp $(builddir)/install-newlib-nano/$(NEWLIB_TUPLE)/include/newlib.h \
-		$(INSTALL_DIR)/$(NEWLIB_TUPLE)/include/newlib-nano/newlib.h; \
-	mkdir -p $(dir $@) && touch $@
-
-#
-# PICOLIBC
-#
-
-# Meson needs a cross file describing the toolchain; generate it inline
-# from the target tuple.  Target flags (code model included) come from
-# CFLAGS_FOR_TARGET, plus picolibc's own -msave-restore and -fno-common.
-stamps/build-picolibc: $(PICOLIBC_SRCDIR) $(PICOLIBC_SRC_GIT) stamps/build-gcc-picolibc-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cpu_family=riscv64; endian=little; \
-	case $(PICOLIBC_TUPLE) in riscv32*) cpu_family=riscv32 ;; esac; \
-	case $(PICOLIBC_TUPLE) in *be-*) endian=big ;; esac; \
-	cargs="'-msave-restore', '-fno-common'"; \
-	for f in $(CFLAGS_FOR_TARGET); do cargs="$$cargs, '$$f'"; done; \
-	tool=$(INSTALL_DIR)/bin/$(PICOLIBC_TUPLE); \
-	{ \
-	  echo "[binaries]"; \
-	  echo "c = ['$$tool-gcc', '-nostdlib']"; \
-	  echo "cpp = ['$$tool-g++', '-nostdlib']"; \
-	  echo "ar = '$$tool-ar'"; \
-	  echo "as = '$$tool-as'"; \
-	  echo "nm = '$$tool-nm'"; \
-	  echo "strip = '$$tool-strip'"; \
-	  echo "[host_machine]"; \
-	  echo "system = 'unknown'"; \
-	  echo "cpu_family = '$$cpu_family'"; \
-	  echo "cpu = '$$cpu_family'"; \
-	  echo "endian = '$$endian'"; \
-	  echo "[properties]"; \
-	  echo "c_args = [$$cargs]"; \
-	  echo "cpp_args = [$$cargs]"; \
-	  echo "skip_sanity_check = true"; \
-	} > $(notdir $@)/cross.txt
-	meson setup $(notdir $@) $(PICOLIBC_SRCDIR) \
-		--cross-file $(notdir $@)/cross.txt \
-		--buildtype=minsize \
-		--prefix=$(INSTALL_DIR)/$(PICOLIBC_TUPLE) \
-		-Dincludedir=include \
-		-Dlibdir=lib \
-		-Dsysroot-install=true \
-		-Dsystem-libc=true \
-		-Dtests=false \
-		$(PICOLIBC_TARGET_FLAGS)
-	ninja -C $(notdir $@) install
-	mkdir -p $(dir $@) && touch $@
-
-#
-# MUSL
-#
-
-stamps/build-musl-linux-headers: $(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && CC="$(MUSL_CC_FOR_TARGET)" $</configure \
-		--host=$(MUSL_TUPLE) \
-		--prefix=$(SYSROOT)/usr \
-		--enable-shared \
-		--with-headers=$(LINUX_HEADERS_SRCDIR) \
-		--disable-multilib \
-		--enable-kernel=3.0.0
-	$(MAKE) -C $(notdir $@) install-headers
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-musl-linux: $(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && \
-		CC="$(MUSL_CC_FOR_TARGET) $($@_CFLAGS)" \
-		CXX="$(MUSL_CXX_FOR_TARGET) $($@_CFLAGS)" \
-		CFLAGS="$(CFLAGS_FOR_TARGET) -O2 $($@_CFLAGS)" \
-		CXXFLAGS="$(CXXFLAGS_FOR_TARGET) -O2 $($@_CFLAGS)" \
-		ASFLAGS="$(ASFLAGS_FOR_TARGET) $($@_CFLAGS)" \
-		$</configure \
-		--host=$(MUSL_TUPLE) \
-		--prefix=$(SYSROOT) \
-		--syslibdir=$(SYSROOT)/lib \
-		--disable-werror \
-		--enable-shared \
-		$(MUSL_TARGET_FLAGS)
-	$(MAKE) -C $(notdir $@)
-	+flock $(SYSROOT)/.lock $(MAKE) -C $(notdir $@) install
-# The loader is an absolute link to libc.so. Make it relative, so that the
-# toolchain can be moved.
-	find $(SYSROOT)/lib -name 'ld-musl-*' -exec ln -sf libc.so {} \;
-	mkdir -p $(dir $@) && touch $@
-
-#
-# UCLIBC
-#
-
-stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) stamps/build-gcc-uclibc-stage1
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-
-	echo "# ARCH_USE_MMU is not set" > $(notdir $@)/.config && \
-	echo "UCLIBC_HAS_LINUXTHREADS=y" >> $(notdir $@)/.config && \
-	echo "DO_C99_MATH=y" >> $(notdir $@)/.config && \
-	echo "UCLIBC_HAS_UTMPX=y" >> $(notdir $@)/.config && \
-	echo "UCLIBC_SUSV3_LEGACY=y" >> $(notdir $@)/.config && \
-	echo "UCLIBC_SUSV3_LEGACY_MACROS=y" >> $(notdir $@)/.config && \
-	echo "UCLIBC_SUSV4_LEGACY=y" >> $(notdir $@)/.config && \
-	echo "UCLIBC_HAS_RESOLVER_SUPPORT=y" >> $(notdir $@)/.config && \
-	echo "KERNEL_HEADERS=\"$(LINUX_HEADERS_SRCDIR)\"" >> $(notdir $@)/.config && \
-	echo "RUNTIME_PREFIX=\"/\"" >> $(notdir $@)/.config && \
-	echo "DEVEL_PREFIX=\"/usr\"" >> $(notdir $@)/.config && \
-	O="$$(realpath $(notdir $@))" \
-	ARCH=riscv$(XLEN) \
-	CROSS_COMPILE=$(UCLIBC_TUPLE)- \
-	$(MAKE) -C $< olddefconfig
-
-	O="$$(realpath $(notdir $@))" \
-	ARCH=riscv$(XLEN) \
-	PREFIX=$(SYSROOT) \
-	CROSS_COMPILE=$(UCLIBC_TUPLE)- \
-	UCLIBC_EXTRA_CFLAGS="$(CFLAGS_FOR_TARGET)" \
-	UCLIBC_EXTRA_CPPFLAGS="$(CXXFLAGS_FOR_TARGET)" \
-	$(MAKE) -C $< install
-	cp -a $(notdir $@)/lib/*\.so $(SYSROOT)/usr/lib/
-	cp -a $(notdir $@)/lib/*\.so.* $(SYSROOT)/usr/lib/
-	ln -f $(SYSROOT)/usr/lib/crt1.o $(SYSROOT)/usr/lib/Scrt1.o
-
-	mkdir -p $(dir $@) && touch $@
 
 # Build and run a few small programs with the installed toolchain.
 check-smoke-newlib: SMOKE_TUPLE := $(NEWLIB_TUPLE)
