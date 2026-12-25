@@ -292,8 +292,12 @@ submodules and no toolchain:
     ./test/golden/golden.py              # commands that each configuration runs
     python3 -m unittest discover test/unit
 
-After an intended change to `Makefile.in` or `configure.ac`, run
-`./test/golden/golden.py --update` and commit the new files with the change.
+After an intended change to `Makefile.in`, `configure.ac` or
+`scripts/build-steps`, run `./test/golden/golden.py --update` and commit the
+new files with the change.
+
+The Makefile decides which steps to build, and `scripts/build-steps` holds the
+commands of each step. `make -n` shows them.
 
 #### Running one program
 

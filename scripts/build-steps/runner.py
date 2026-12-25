@@ -1,0 +1,98 @@
+"""Run the commands of one build step."""
+
+import signal
+import subprocess
+import sys
+from pathlib import Path
+
+from config import PREFIX
+
+
+class StepError(Exception):
+    def __init__(self, status):
+        super().__init__("failed with status %d" % status)
+        self.status = status
+
+
+def make_options(environ):
+    """Return the single letter options that make was called with."""
+    words = environ.get("MAKEFLAGS", "").split()
+    if words and not words[0].startswith("-") and "=" not in words[0]:
+        return set(words[0])
+    return set()
+
+
+class Runner:
+    """Runs commands for the step NAME, whose build directory is NAME too."""
+
+    def __init__(self, name, make, environ):
+        options = make_options(environ)
+        self.name = name
+        self.dry_run = "n" in options
+        self.silent = "s" in options and not self.dry_run
+        self._make = make
+        self._env = {k: v for k, v in environ.items()
+                     if not k.startswith(PREFIX)}
+
+    def sh(self, command):
+        """Print a shell command and run it."""
+        if not self.silent:
+            print(command, flush=True)
+        if self.dry_run:
+            return
+        # The jobserver of make needs its file descriptors.
+        child = subprocess.Popen(["/bin/sh", "-c", command], env=self._env,
+                                 close_fds=False)
+        # make sends SIGTERM only to this process.
+        old = signal.signal(signal.SIGTERM, lambda *_: child.terminate())
+        try:
+            status = child.wait()
+        except KeyboardInterrupt:
+            # Ctrl+C goes to the child as well: let it finish first.
+            child.wait()
+            raise
+        finally:
+            signal.signal(signal.SIGTERM, old)
+        if status:
+            raise StepError(status if status > 0 else 128 - status)
+
+    def new_dir(self):
+        """Start with an empty build directory."""
+        self.sh("rm -rf %s && mkdir %s" % (self.name, self.name))
+
+    def configure(self, src, flags, env=""):
+        """Run SRC/configure in the build directory.  FLAGS and ENV are shell
+        text; empty flags are left out."""
+        words = [env, src + "/configure"] if env else [src + "/configure"]
+        self.sh("cd %s && %s" % (self.name, " \\\n\t".join(
+            [" ".join(words), *filter(None, flags)])))
+
+    def make(self, *args):
+        """Run make in the build directory."""
+        self.sh(" ".join([self._make, "-C", self.name, *args]))
+
+    def make_install(self, install_target):
+        self.make()
+        self.make(install_target)
+
+
+def run_step(stamp, step, make, environ):
+    """Run STEP(runner) and create the file STAMP.  Return the exit status."""
+    options = make_options(environ)
+    stamp = Path(stamp)
+    if "q" in options:
+        return 1
+    if "t" not in options:
+        runner = Runner(stamp.name, make, environ)
+        if not runner.dry_run and stamp.exists():
+            stamp.unlink()
+        try:
+            step(runner)
+        except StepError as error:
+            print("%s: %s" % (stamp.name, error), file=sys.stderr)
+            return error.status
+        if runner.dry_run:
+            return 0
+    stamp.parent.mkdir(parents=True, exist_ok=True)
+    stamp.touch()
+    return 0

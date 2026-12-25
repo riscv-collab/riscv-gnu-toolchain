@@ -558,59 +558,45 @@ stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	mkdir -p $(dir $@) && touch $@
 
 #
-# GLIBC
+# Steps that scripts/build-steps runs. The rules here only say what a step needs.
 #
 
-stamps/build-binutils-linux: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(GLIBC_CC_FOR_TARGET) $</configure \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--enable-plugins \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(BINUTILS_TARGET_FLAGS) \
-		--disable-gdb \
-		--disable-sim \
-		--disable-libdecnumber \
-		--disable-readline \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_ISA_SPEC)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
+WITH_GUILE := @with_guile@
+
+# The settings that scripts/build-steps gets, as RGT_<name>.
+BUILD_VARS := MAKE INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_HOST \
+	NEWLIB_TUPLE LINUX_TUPLE MUSL_TUPLE UCLIBC_TUPLE \
+	NEWLIB_CC_FOR_TARGET GLIBC_CC_FOR_TARGET MUSL_CC_FOR_TARGET \
+	UCLIBC_CC_FOR_TARGET \
+	WITH_ABI WITH_ARCH WITH_ISA_SPEC WITH_GUILE MULTILIB_FLAGS \
+	BINUTILS_SRCDIR BINUTILS_TARGET_FLAGS BINUTILS_NATIVE_FLAGS \
+	GDB_SRCDIR GDB_TARGET_FLAGS
+$(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
+
+BUILD_STEP = $(srcdir)/scripts/build-steps/run.py $@
+
+# Picolibc shares the bare-metal ELF target tuple with newlib, so its
+# binutils and gdb builds are identical. Reuse the newlib ones instead
+# of building the same tools twice.
+stamps/build-binutils-picolibc: stamps/build-binutils-newlib
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-gdb-linux: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(GLIBC_CC_FOR_TARGET) $</configure \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(GDB_TARGET_FLAGS) \
-		--enable-gdb \
-		--disable-gas \
-		--disable-binutils \
-		--disable-ld \
-		--disable-gold \
-		--disable-gprof \
-		--disable-gprofng
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
+stamps/build-gdb-picolibc: stamps/build-gdb-newlib
 	mkdir -p $(dir $@) && touch $@
+
+$(addprefix stamps/build-binutils-,newlib linux musl uclibc linux-native): \
+		$(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
+	+$(BUILD_STEP)
+
+stamps/build-binutils-linux-native: stamps/build-gcc-linux-stage2
+
+$(addprefix stamps/build-gdb-,newlib linux musl uclibc): \
+		$(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
+	+$(BUILD_STEP)
+
+#
+# GLIBC
+#
 
 stamps/build-glibc-linux-headers: $(GLIBC_SRCDIR) $(GLIBC_SRC_GIT) stamps/build-gcc-linux-stage1
 	rm -rf $@ $(notdir $@)
@@ -741,32 +727,6 @@ stamps/build-gcc-linux-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) $(addprefix stamps/b
 	cp -a $(INSTALL_DIR)/$(LINUX_TUPLE)/lib* $(SYSROOT)
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-binutils-linux-native: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) stamps/build-gcc-linux-stage2 $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && $</configure \
-		--host=$(LINUX_TUPLE) \
-		--target=$(LINUX_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR)/native \
-		--enable-plugins \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(BINUTILS_NATIVE_FLAGS) \
-		--disable-gdb \
-		--disable-sim \
-		--disable-libdecnumber \
-		--disable-readline \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_ISA_SPEC)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
-
 stamps/build-gcc-linux-native: ENABLED_LANGUAGES?="c,c++,fortran"
 stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-gcc-linux-stage2 stamps/build-binutils-linux-native
 	if test -f $</contrib/download_prerequisites; then cd $< && ./contrib/download_prerequisites; fi
@@ -802,51 +762,6 @@ stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-gcc-lin
 #
 # NEWLIB
 #
-
-stamps/build-binutils-newlib: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(NEWLIB_CC_FOR_TARGET) $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--enable-plugins \
-		@with_guile@ \
-		--disable-werror \
-		$(BINUTILS_TARGET_FLAGS) \
-		--disable-gdb \
-		--disable-sim \
-		--disable-libdecnumber \
-		--disable-readline \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_ISA_SPEC)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gdb-newlib: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(NEWLIB_CC_FOR_TARGET) $</configure \
-		--target=$(NEWLIB_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		@with_guile@ \
-		--disable-werror \
-		$(GDB_TARGET_FLAGS) \
-		--enable-gdb \
-		--disable-gas \
-		--disable-binutils \
-		--disable-ld \
-		--disable-gold \
-		--disable-gprof \
-		--disable-gprofng
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-gcc-newlib-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-newlib
 	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
@@ -999,15 +914,6 @@ stamps/build-gcc-newlib-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-newlib
 # PICOLIBC
 #
 
-# Picolibc shares the bare-metal ELF target tuple with newlib, so its
-# binutils and gdb builds are identical.  Reuse the newlib ones instead
-# of building the same tools twice.
-stamps/build-binutils-picolibc: stamps/build-binutils-newlib
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gdb-picolibc: stamps/build-gdb-newlib
-	mkdir -p $(dir $@) && touch $@
-
 GCC_PICOLIBC_CONFIGURE_FLAGS = \
 		--target=$(PICOLIBC_TUPLE) \
 		$(CONFIGURE_HOST) \
@@ -1112,57 +1018,6 @@ stamps/build-gcc-picolibc-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-pico
 #
 # MUSL
 #
-
-stamps/build-binutils-musl: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(MUSL_CC_FOR_TARGET) $</configure \
-		--target=$(MUSL_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--enable-plugins \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(BINUTILS_TARGET_FLAGS) \
-		--disable-gdb \
-		--disable-sim \
-		--disable-libdecnumber \
-		--disable-readline \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_ISA_SPEC)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gdb-musl: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(MUSL_CC_FOR_TARGET) $</configure \
-		--target=$(MUSL_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(GDB_TARGET_FLAGS) \
-		--enable-gdb \
-		--disable-gas \
-		--disable-binutils \
-		--disable-ld \
-		--disable-gold \
-		--disable-gprof \
-		--disable-gprofng
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-gcc-musl-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-musl \
                                stamps/build-linux-headers
@@ -1284,57 +1139,6 @@ stamps/build-gcc-musl-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-musl-lin
 #
 # UCLIBC
 #
-
-stamps/build-binutils-uclibc: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(UCLIBC_CC_FOR_TARGET) $</configure \
-		--target=$(UCLIBC_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		--enable-plugins \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(BINUTILS_TARGET_FLAGS) \
-		--disable-gdb \
-		--disable-sim \
-		--disable-libdecnumber \
-		--disable-readline \
-		$(WITH_ABI) \
-		$(WITH_ARCH) \
-		$(WITH_ISA_SPEC)
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-gdb-uclibc: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-# CC_FOR_TARGET is required for the ld testsuite.
-	cd $(notdir $@) && CC_FOR_TARGET=$(UCLIBC_CC_FOR_TARGET) $</configure \
-		--target=$(UCLIBC_TUPLE) \
-		$(CONFIGURE_HOST) \
-		--prefix=$(INSTALL_DIR) \
-		--with-sysroot=$(SYSROOT) \
-		$(MULTILIB_FLAGS) \
-		@with_guile@ \
-		--disable-werror \
-		--disable-nls \
-		$(GDB_TARGET_FLAGS) \
-		--enable-gdb \
-		--disable-gas \
-		--disable-binutils \
-		--disable-ld \
-		--disable-gold \
-		--disable-gprof \
-		--disable-gprofng
-	$(MAKE) -C $(notdir $@)
-	$(MAKE) -C $(notdir $@) $(INSTALL_TARGET)
-	mkdir -p $(dir $@) && touch $@
 
 stamps/build-gcc-uclibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-uclibc \
                                stamps/build-linux-headers
