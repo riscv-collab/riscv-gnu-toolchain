@@ -173,6 +173,10 @@ def setup(work, tuples):
         write(work / "build/install-newlib-nano" / tuples / "lib" / lib, "")
     write(work / "build/install-newlib-nano" / tuples / "include/newlib.h", "")
     (prefix / "sysroot").mkdir(parents=True)
+    if "musl" in tuples:
+        lib = prefix / "sysroot/lib"
+        lib.mkdir()
+        (lib / "ld-musl-fake.so.1").symlink_to(lib / "libc.so")
     (prefix / tuples / "lib").mkdir(parents=True)
     (prefix / tuples / "bin").mkdir(parents=True)
     for xlen in ["32", "64"]:
