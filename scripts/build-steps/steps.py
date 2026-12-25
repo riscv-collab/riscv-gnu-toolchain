@@ -239,10 +239,64 @@ def gcc_host(run, config):
     run.make_install(config.INSTALL_TARGET)
 
 
+def install_extensions(run, config, simulator, src):
+    """Tell scripts/riscv-exec which extensions the simulator supports."""
+    share = config.INSTALL_DIR + "/share/riscv-exec"
+    run.sh("mkdir -p " + share)
+    run.sh("%s/scripts/riscv-exec/update-extensions %s %s "
+           "> %s/%s-extensions.txt" % (config.srcdir, simulator, src, share,
+                                       simulator))
+
+
+def qemu(run, config):
+    run.new_dir()
+    run.configure(config.QEMU_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        "--target-list=" + config.QEMU_TARGETS,
+        "--interp-prefix=" + config.INSTALL_DIR + "/sysroot",
+        config.QEMU_EXTRA_CONFIGURE_FLAGS,
+        "--python=python3",
+    ])
+    run.make_install("install")
+    install_extensions(run, config, "qemu", config.QEMU_SRCDIR)
+
+
+def spike(run, config):
+    run.new_dir()
+    run.configure(config.SPIKE_SRCDIR, ["--prefix=" + config.INSTALL_DIR])
+    run.make_install("install")
+    install_extensions(run, config, "spike", config.SPIKE_SRCDIR)
+
+
+def pk(run, config, xlen, abi):
+    """The proxy kernel, which spike needs to run a program."""
+    run.new_dir()
+    run.configure(config.PK_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        "--host=" + config.NEWLIB_TUPLE,
+        "--with-arch=rv%sgc" % xlen,
+        "--with-abi=" + abi,
+    ])
+    run.make()
+    run.sh("cp %s/pk %s/%s/bin/pk%s" % (run.name, config.INSTALL_DIR,
+                                        config.NEWLIB_TUPLE, xlen))
+
+
+def dejagnu(run, config):
+    run.new_dir()
+    run.configure(config.DEJAGNU_SRCDIR, ["--prefix=" + config.INSTALL_DIR])
+    run.make_install("install")
+
+
 # The name of a step is the name of its stamp and of its build directory.
 STEPS = {
     "build-binutils-linux-native": binutils_native,
     "install-host-gcc": gcc_host,
+    "build-qemu": qemu,
+    "build-spike": spike,
+    "build-pk32": partial(pk, xlen="32", abi="ilp32f"),
+    "build-pk64": partial(pk, xlen="64", abi="lp64d"),
+    "build-dejagnu": dejagnu,
 }
 for _libc in LIBCS:
     STEPS["build-gcc-%s-stage1" % _libc.name] = partial(gcc_stage1, libc=_libc)
