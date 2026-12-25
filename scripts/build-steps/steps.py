@@ -3,6 +3,7 @@
 from functools import partial
 
 from libcs import LIBCS
+from runner import join_flags
 
 
 def target_flags(config, libc, sysroot=True):
@@ -239,6 +240,109 @@ def gcc_host(run, config):
     run.make_install(config.INSTALL_TARGET)
 
 
+def llvm(run, config, libc):
+    """Clang and LLD, and on Linux also the runtimes, Flang and OpenMP."""
+    triple = target_tuple(config, libc)
+    if libc.linux:
+        merge_gcc_into_sysroot(run, config)
+    run.new_dir()
+    if libc.linux:
+        run.sh("cd %s && ln -f -s %s sysroot" % (run.name, config.SYSROOT))
+        flags = llvm_linux_flags(config, libc, triple)
+    else:
+        flags = ['-DLLVM_ENABLE_PROJECTS="llvm;clang;lld"']
+    run.cmake(config.LLVM_SRCDIR + "/llvm", [
+        '-G "%s"' % config.LLVM_GENERATOR,
+        "-DCMAKE_INSTALL_PREFIX=" + config.INSTALL_DIR,
+        "-DCMAKE_BUILD_TYPE=Release",
+        "-DLLVM_TARGETS_TO_BUILD=RISCV",
+        "-DLLVM_DEFAULT_TARGET_TRIPLE=" + triple,
+        "-DLLVM_INSTALL_TOOLCHAIN_ONLY=On",
+        "-DLLVM_BINUTILS_INCDIR=%s/include" % config.BINUTILS_SRCDIR,
+        "-DLLVM_PARALLEL_LINK_JOBS=" + config.LLVM_PARALLEL_LINK_JOBS,
+        *flags,
+        config.LLVM_EXTRA_CONFIGURE_FLAGS,
+    ])
+    tool = config.LLVM_BUILD_TOOL
+    run.sh("%s %s" % (tool, run.name))
+    run.sh("%s %s %s" % (tool, run.name,
+                         config.INSTALL_TARGET.replace("-", "/")))
+    in_bin = "cd %s/bin && " % config.INSTALL_DIR
+    for program in ["clang", "clang++"]:
+        run.sh(in_bin + "ln -s -f %s %s-%s" % (program, triple, program))
+    if libc.linux:
+        # OpenMP and Flang are only for riscv64.
+        if config.XLEN == "64":
+            openmp(run, config, triple)
+            for program in ["flang", "flang-new"]:
+                run.sh(in_bin + "if test -x %s; then ln -s -f %s %s-%s; fi"
+                       % (program, program, triple, program))
+        for lib in ["libc++", "libunwind"]:
+            run.sh("cp %s/lib/%s/%s* %s/lib" % (run.name, triple, lib,
+                                                config.SYSROOT))
+
+
+def merge_gcc_into_sysroot(run, config):
+    """Clang ignores -DGCC_INSTALL_PREFIX when it has a -DDEFAULT_SYSROOT.
+    Without the sysroot it does not find features.h, and without the GCC
+    install directory it does not find libgcc.  So link one into the other."""
+    run.sh("mkdir -p %s/lib/" % config.SYSROOT)
+    run.sh("ln -s -f ../../lib/gcc %s/lib/gcc" % config.SYSROOT)
+
+
+def llvm_linux_flags(config, libc, triple):
+    projects = ["llvm", "clang", "lld", "polly"]
+    if config.XLEN == "64":
+        # The RISC-V codegen of Flang only implements riscv64.
+        projects.append("flang")
+    runtimes = "-DRUNTIMES_%s_" % triple
+    return [
+        '-DLLVM_ENABLE_PROJECTS="%s"' % ";".join(projects),
+        '-DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi;libunwind"',
+        "-DDEFAULT_SYSROOT=../sysroot",
+        "-DFLANG_PARALLEL_COMPILE_JOBS=" + config.FLANG_PARALLEL_COMPILE_JOBS,
+        "-DLLVM_RUNTIME_TARGETS=" + triple,
+        *[runtimes + flag for flag in libc.llvm_runtimes],
+        '%sCMAKE_C_FLAGS="%s"' % (runtimes, config.LLVM_CFLAGS_FOR_TARGET),
+        '%sCMAKE_CXX_FLAGS="%s"' % (runtimes, config.LLVM_CXXFLAGS_FOR_TARGET),
+        '%sCMAKE_ASM_FLAGS="%s"' % (runtimes, config.LLVM_ASMFLAGS_FOR_TARGET),
+        runtimes + "FLANG_RT_INCLUDE_TESTS=OFF",
+    ]
+
+
+def openmp(run, config, triple):
+    """Build libomp twice, as a shared and as a static library."""
+    for kind, shared in [("openmp-shared", "On"), ("openmp-static", "Off")]:
+        build = run.name + "/" + kind
+        run.sh("mkdir " + build)
+        run.sh(join_flags("cmake -S%s/runtimes -B%s" % (config.LLVM_SRCDIR,
+                                                        build), [
+            '-G "%s"' % config.LLVM_GENERATOR,
+            "-DLLVM_ENABLE_RUNTIMES=openmp",
+            "-DLLVM_DEFAULT_TARGET_TRIPLE=" + triple,
+            "-DCMAKE_INSTALL_PREFIX=" + config.SYSROOT,
+            "-DCMAKE_C_COMPILER=" + config.LLVM_CC_FOR_TARGET,
+            "-DCMAKE_CXX_COMPILER=" + config.LLVM_CXX_FOR_TARGET,
+            '-DCMAKE_C_FLAGS="%s"' % config.LLVM_CFLAGS_FOR_TARGET,
+            '-DCMAKE_CXX_FLAGS="%s"' % config.LLVM_CXXFLAGS_FOR_TARGET,
+            '-DCMAKE_ASM_FLAGS="%s"' % config.LLVM_ASMFLAGS_FOR_TARGET,
+            "-DOPENMP_ENABLE_LIBOMPTARGET=Off",
+            "-DCMAKE_BUILD_TYPE=Release",
+            "-DLIBOMP_ARCH=riscv64",
+            "-DLIBOMP_HAVE_WARN_SHARED_TEXTREL_FLAG=On",
+            "-DLIBOMP_HAVE_AS_NEEDED_FLAG=On",
+            "-DLIBOMP_HAVE_VERSION_SCRIPT_FLAG=On",
+            "-DLIBOMP_HAVE_STATIC_LIBGCC_FLAG=On",
+            "-DLIBOMP_HAVE_Z_NOEXECSTACK_FLAG=On",
+            "-DDISABLE_OMPD_GDB_PLUGIN=On",
+            "-DLIBOMP_OMPD_GDB_SUPPORT=Off",
+            "-DLIBOMP_ENABLE_SHARED=" + shared,
+            config.LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS,
+        ]))
+        run.sh("%s %s" % (config.LLVM_BUILD_TOOL, build))
+        run.sh("%s %s install" % (config.LLVM_BUILD_TOOL, build))
+
+
 def install_extensions(run, config, simulator, src):
     """Tell scripts/riscv-exec which extensions the simulator supports."""
     share = config.INSTALL_DIR + "/share/riscv-exec"
@@ -303,6 +407,8 @@ for _libc in LIBCS:
     STEPS["build-gcc-%s-stage2" % _libc.name] = partial(gcc_stage2, libc=_libc)
     if _libc.name == "linux":
         STEPS["build-gcc-linux-native"] = partial(gcc_native, libc=_libc)
+    if _libc.llvm_runtimes is not None:
+        STEPS["build-llvm-" + _libc.name] = partial(llvm, libc=_libc)
     # Picolibc has the same tuple as newlib and uses its binutils and GDB.
     if _libc.name != "picolibc":
         STEPS["build-binutils-" + _libc.name] = partial(binutils, libc=_libc)

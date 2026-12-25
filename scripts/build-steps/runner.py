@@ -22,6 +22,11 @@ def make_options(environ):
     return set()
 
 
+def join_flags(command, flags):
+    """Put each flag on its own line, and leave out the empty ones."""
+    return " \\\n\t".join([command, *filter(None, flags)])
+
+
 class Runner:
     """Runs commands for the step NAME, whose build directory is NAME too."""
 
@@ -63,9 +68,12 @@ class Runner:
     def configure(self, src, flags, env=""):
         """Run SRC/configure in the build directory.  FLAGS and ENV are shell
         text; empty flags are left out."""
-        words = [env, src + "/configure"] if env else [src + "/configure"]
-        self.sh("cd %s && %s" % (self.name, " \\\n\t".join(
-            [" ".join(words), *filter(None, flags)])))
+        command = (env + " " + src + "/configure").strip()
+        self.sh("cd %s && %s" % (self.name, join_flags(command, flags)))
+
+    def cmake(self, src, flags):
+        """Run cmake for SRC in the build directory."""
+        self.sh("cd %s && %s" % (self.name, join_flags("cmake " + src, flags)))
 
     def make(self, *args):
         """Run make in the build directory."""

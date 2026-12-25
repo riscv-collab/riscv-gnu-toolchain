@@ -33,90 +33,6 @@ LLVM_BUILD_TOOL = ninja $(if $(LLVM_PARALLEL_JOBS),-j$(LLVM_PARALLEL_JOBS)) -C
 else
 LLVM_BUILD_TOOL = $(MAKE) -C
 endif
-LLVM_LINUX_COMMON_CMAKE_FLAGS = \
-    -G "$(LLVM_GENERATOR)" \
-    -DCMAKE_INSTALL_PREFIX=$(INSTALL_DIR) \
-    -DCMAKE_BUILD_TYPE=Release \
-    -DLLVM_TARGETS_TO_BUILD="RISCV" \
-    -DLLVM_ENABLE_PROJECTS="$(LLVM_LINUX_ENABLE_PROJECTS_LIST)" \
-    -DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi;libunwind" \
-    -DDEFAULT_SYSROOT="../sysroot" \
-    -DLLVM_INSTALL_TOOLCHAIN_ONLY=On \
-    -DLLVM_BINUTILS_INCDIR=$(BINUTILS_SRCDIR)/include \
-    -DLLVM_PARALLEL_LINK_JOBS=$(LLVM_PARALLEL_LINK_JOBS) \
-    -DFLANG_PARALLEL_COMPILE_JOBS=$(FLANG_PARALLEL_COMPILE_JOBS)
-define LLVM_BUILD_OPENMP
-	if test $(XLEN) -eq 64; then \
-	    mkdir $(notdir $@)/openmp-shared; \
-	    cmake -S$(LLVM_SRCDIR)/runtimes \
-	        -B$(notdir $@)/openmp-shared \
-	        -G "$(LLVM_GENERATOR)" \
-	        -DLLVM_ENABLE_RUNTIMES=openmp \
-	        -DLLVM_DEFAULT_TARGET_TRIPLE=$(1) \
-	        -DCMAKE_INSTALL_PREFIX=$(SYSROOT) \
-	        -DCMAKE_C_COMPILER=$(LLVM_CC_FOR_TARGET) \
-	        -DCMAKE_CXX_COMPILER=$(LLVM_CXX_FOR_TARGET) \
-	        -DCMAKE_C_FLAGS="$(LLVM_CFLAGS_FOR_TARGET)" \
-	        -DCMAKE_CXX_FLAGS="$(LLVM_CXXFLAGS_FOR_TARGET)" \
-	        -DCMAKE_ASM_FLAGS="$(LLVM_ASMFLAGS_FOR_TARGET)" \
-	        -DOPENMP_ENABLE_LIBOMPTARGET=Off \
-	        -DCMAKE_BUILD_TYPE=Release \
-	        -DLIBOMP_ARCH=riscv64 \
-	        -DLIBOMP_HAVE_WARN_SHARED_TEXTREL_FLAG=On \
-	        -DLIBOMP_HAVE_AS_NEEDED_FLAG=On \
-	        -DLIBOMP_HAVE_VERSION_SCRIPT_FLAG=On \
-	        -DLIBOMP_HAVE_STATIC_LIBGCC_FLAG=On \
-	        -DLIBOMP_HAVE_Z_NOEXECSTACK_FLAG=On \
-	        -DDISABLE_OMPD_GDB_PLUGIN=On \
-	        -DLIBOMP_OMPD_GDB_SUPPORT=Off \
-	        -DLIBOMP_ENABLE_SHARED=On \
-	        $(LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS); \
-	    $(LLVM_BUILD_TOOL) $(notdir $@)/openmp-shared; \
-	    $(LLVM_BUILD_TOOL) $(notdir $@)/openmp-shared install; \
-	    mkdir $(notdir $@)/openmp-static; \
-	    cmake -S$(LLVM_SRCDIR)/runtimes \
-	        -B$(notdir $@)/openmp-static \
-	        -G "$(LLVM_GENERATOR)" \
-	        -DLLVM_ENABLE_RUNTIMES=openmp \
-	        -DLLVM_DEFAULT_TARGET_TRIPLE=$(1) \
-	        -DCMAKE_INSTALL_PREFIX=$(SYSROOT) \
-	        -DCMAKE_C_COMPILER=$(LLVM_CC_FOR_TARGET) \
-	        -DCMAKE_CXX_COMPILER=$(LLVM_CXX_FOR_TARGET) \
-	        -DCMAKE_C_FLAGS="$(LLVM_CFLAGS_FOR_TARGET)" \
-	        -DCMAKE_CXX_FLAGS="$(LLVM_CXXFLAGS_FOR_TARGET)" \
-	        -DCMAKE_ASM_FLAGS="$(LLVM_ASMFLAGS_FOR_TARGET)" \
-	        -DOPENMP_ENABLE_LIBOMPTARGET=Off \
-	        -DCMAKE_BUILD_TYPE=Release \
-	        -DLIBOMP_ARCH=riscv64 \
-	        -DLIBOMP_HAVE_WARN_SHARED_TEXTREL_FLAG=On \
-	        -DLIBOMP_HAVE_AS_NEEDED_FLAG=On \
-	        -DLIBOMP_HAVE_VERSION_SCRIPT_FLAG=On \
-	        -DLIBOMP_HAVE_STATIC_LIBGCC_FLAG=On \
-	        -DLIBOMP_HAVE_Z_NOEXECSTACK_FLAG=On \
-	        -DDISABLE_OMPD_GDB_PLUGIN=On \
-	        -DLIBOMP_OMPD_GDB_SUPPORT=Off \
-	        -DLIBOMP_ENABLE_SHARED=Off \
-	        $(LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS); \
-	    $(LLVM_BUILD_TOOL) $(notdir $@)/openmp-static; \
-	    $(LLVM_BUILD_TOOL) $(notdir $@)/openmp-static install; \
-	fi
-endef
-define LLVM_LINUX_SYSROOT_SETUP
-	# We have the following situation:
-	# - sysroot directory: $(INSTALL_DIR)/sysroot
-	# - GCC install directory: $(INSTALL_DIR)
-	# However, LLVM does not allow to set a GCC install prefix
-	# (-DGCC_INSTALL_PREFIX) if a sysroot (-DDEFAULT_SYSROOT) is set
-	# (the GCC install prefix will be ignored silently).
-	# Without a proper sysroot path feature.h won't be found by clang.
-	# Without a proper GCC install directory libgcc won't be found.
-	# As a workaround we have to merge both paths:
-	mkdir -p $(SYSROOT)/lib/
-	ln -s -f ../../lib/gcc $(SYSROOT)/lib/gcc
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && ln -f -s $(SYSROOT) sysroot
-endef
 DEJAGNU_SRCDIR := @with_dejagnu_src@
 DEBUG_INFO := @debug_info@
 ENABLE_DEFAULT_PIE := @enable_default_pie@
@@ -186,12 +102,6 @@ EXTRA_MULTILIB_TEST := @extra_multilib_test@
 XLEN := $(shell echo $(WITH_ARCH) | tr A-Z a-z | sed 's/.*rv\([0-9]*\).*/\1/')
 ifneq ($(XLEN),32)
 	XLEN := 64
-endif
-
-# LLVM Flang's RISC-V codegen only implements riscv64
-LLVM_LINUX_ENABLE_PROJECTS_LIST := llvm;clang;lld;polly
-ifeq ($(XLEN),64)
-LLVM_LINUX_ENABLE_PROJECTS_LIST := $(LLVM_LINUX_ENABLE_PROJECTS_LIST);flang
 endif
 
 ifeq (@endian@,big)
@@ -492,7 +402,12 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	GCC_CHECKING_FLAGS GCC_MULTILIB_FLAGS GCC_WITH_SPECS \
 	HOST_STATIC_LIB_FLAGS GCC_EXTRA_CONFIGURE_FLAGS \
 	QEMU_SRCDIR QEMU_TARGETS QEMU_EXTRA_CONFIGURE_FLAGS \
-	SPIKE_SRCDIR PK_SRCDIR DEJAGNU_SRCDIR
+	SPIKE_SRCDIR PK_SRCDIR DEJAGNU_SRCDIR \
+	LLVM_SRCDIR XLEN LLVM_GENERATOR LLVM_BUILD_TOOL \
+	LLVM_PARALLEL_LINK_JOBS FLANG_PARALLEL_COMPILE_JOBS \
+	LLVM_CC_FOR_TARGET LLVM_CXX_FOR_TARGET LLVM_CFLAGS_FOR_TARGET \
+	LLVM_CXXFLAGS_FOR_TARGET LLVM_ASMFLAGS_FOR_TARGET \
+	LLVM_EXTRA_CONFIGURE_FLAGS LLVM_OPENMP_EXTRA_CONFIGURE_FLAGS
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
 BUILD_STEP = $(srcdir)/scripts/build-steps/run.py $@
@@ -543,6 +458,13 @@ stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) \
 	+$(BUILD_STEP)
 
 stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
+	+$(BUILD_STEP)
+
+# LLVM uses the C library, libgcc and the binutils that are built with GCC.
+LLVM_LIBCS := newlib linux musl
+$(LLVM_LIBCS:%=stamps/build-llvm-%): stamps/build-llvm-%: \
+		$(LLVM_SRCDIR) $(LLVM_SRC_GIT) \
+		$(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) stamps/build-gcc-%-stage2
 	+$(BUILD_STEP)
 
 stamps/build-qemu: $(QEMU_SRCDIR) $(QEMU_SRC_GIT) $(PREPARATION_STAMP)
@@ -807,82 +729,6 @@ stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) stamps/build-gcc-u
 	cp -a $(notdir $@)/lib/*\.so.* $(SYSROOT)/usr/lib/
 	ln -f $(SYSROOT)/usr/lib/crt1.o $(SYSROOT)/usr/lib/Scrt1.o
 
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-llvm-linux: $(LLVM_SRCDIR) $(LLVM_SRC_GIT) $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) \
-                         stamps/build-gcc-linux-stage2
-	$(LLVM_LINUX_SYSROOT_SETUP)
-	cd $(notdir $@) && \
-	    cmake $(LLVM_SRCDIR)/llvm \
-	    $(LLVM_LINUX_COMMON_CMAKE_FLAGS) \
-	    -DLLVM_DEFAULT_TARGET_TRIPLE=$(LINUX_TUPLE) \
-	    -DLLVM_RUNTIME_TARGETS=$(LINUX_TUPLE) \
-	    "-DRUNTIMES_$(LINUX_TUPLE)_CMAKE_C_FLAGS=$(LLVM_CFLAGS_FOR_TARGET)" \
-	    "-DRUNTIMES_$(LINUX_TUPLE)_CMAKE_CXX_FLAGS=$(LLVM_CXXFLAGS_FOR_TARGET)" \
-	    "-DRUNTIMES_$(LINUX_TUPLE)_CMAKE_ASM_FLAGS=$(LLVM_ASMFLAGS_FOR_TARGET)" \
-	    -DRUNTIMES_$(LINUX_TUPLE)_FLANG_RT_INCLUDE_TESTS=OFF \
-	    $(LLVM_EXTRA_CONFIGURE_FLAGS)
-	+$(LLVM_BUILD_TOOL) $(notdir $@)
-	+$(LLVM_BUILD_TOOL) $(notdir $@) $(subst -,/,$(INSTALL_TARGET))
-	+$(call LLVM_BUILD_OPENMP,$(LINUX_TUPLE))
-	cp $(notdir $@)/lib/$(LINUX_TUPLE)/libc++* $(SYSROOT)/lib
-	cp $(notdir $@)/lib/$(LINUX_TUPLE)/libunwind* $(SYSROOT)/lib
-	cd $(INSTALL_DIR)/bin && ln -s -f clang $(LINUX_TUPLE)-clang && ln -s -f clang++ $(LINUX_TUPLE)-clang++
-ifeq ($(XLEN),64)
-	cd $(INSTALL_DIR)/bin && \
-	    if [ -x flang ]; then ln -s -f flang $(LINUX_TUPLE)-flang; fi && \
-	    if [ -x flang-new ]; then ln -s -f flang-new $(LINUX_TUPLE)-flang-new; fi
-endif
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-llvm-musl: $(LLVM_SRCDIR) $(LLVM_SRC_GIT) $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) \
-                         stamps/build-gcc-musl-stage2
-	$(LLVM_LINUX_SYSROOT_SETUP)
-	cd $(notdir $@) && \
-	    cmake $(LLVM_SRCDIR)/llvm \
-	    $(LLVM_LINUX_COMMON_CMAKE_FLAGS) \
-	    -DLLVM_DEFAULT_TARGET_TRIPLE=$(MUSL_TUPLE) \
-	    -DLLVM_RUNTIME_TARGETS=$(MUSL_TUPLE) \
-	    -DRUNTIMES_$(MUSL_TUPLE)_LIBCXX_HAS_MUSL_LIBC=On \
-	    -DRUNTIMES_$(MUSL_TUPLE)_COMPILER_RT_BUILD_SANITIZERS=Off \
-	    "-DRUNTIMES_$(MUSL_TUPLE)_CMAKE_C_FLAGS=$(LLVM_CFLAGS_FOR_TARGET)" \
-	    "-DRUNTIMES_$(MUSL_TUPLE)_CMAKE_CXX_FLAGS=$(LLVM_CXXFLAGS_FOR_TARGET)" \
-	    "-DRUNTIMES_$(MUSL_TUPLE)_CMAKE_ASM_FLAGS=$(LLVM_ASMFLAGS_FOR_TARGET)" \
-	    -DRUNTIMES_$(MUSL_TUPLE)_FLANG_RT_INCLUDE_TESTS=OFF \
-	    $(LLVM_EXTRA_CONFIGURE_FLAGS)
-	+$(LLVM_BUILD_TOOL) $(notdir $@)
-	+$(LLVM_BUILD_TOOL) $(notdir $@) $(subst -,/,$(INSTALL_TARGET))
-	+$(call LLVM_BUILD_OPENMP,$(MUSL_TUPLE))
-	cp $(notdir $@)/lib/$(MUSL_TUPLE)/libc++* $(SYSROOT)/lib
-	cp $(notdir $@)/lib/$(MUSL_TUPLE)/libunwind* $(SYSROOT)/lib
-	cd $(INSTALL_DIR)/bin && ln -s -f clang $(MUSL_TUPLE)-clang && ln -s -f clang++ $(MUSL_TUPLE)-clang++
-ifeq ($(XLEN),64)
-	cd $(INSTALL_DIR)/bin && \
-	    if [ -x flang ]; then ln -s -f flang $(MUSL_TUPLE)-flang; fi && \
-	    if [ -x flang-new ]; then ln -s -f flang-new $(MUSL_TUPLE)-flang-new; fi
-endif
-	mkdir -p $(dir $@) && touch $@
-
-stamps/build-llvm-newlib: $(LLVM_SRCDIR) $(LLVM_SRC_GIT) $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) \
-                          stamps/build-gcc-newlib-stage2
-	rm -rf $@ $(notdir $@)
-	mkdir $(notdir $@)
-	cd $(notdir $@) && \
-	    cmake $(LLVM_SRCDIR)/llvm \
-	    -G "$(LLVM_GENERATOR)" \
-	    -DCMAKE_INSTALL_PREFIX=$(INSTALL_DIR) \
-	    -DCMAKE_BUILD_TYPE=Release \
-	    -DLLVM_TARGETS_TO_BUILD="RISCV" \
-	    -DLLVM_ENABLE_PROJECTS="llvm;clang;lld" \
-	    -DLLVM_DEFAULT_TARGET_TRIPLE="$(NEWLIB_TUPLE)" \
-	    -DLLVM_INSTALL_TOOLCHAIN_ONLY=On \
-	    -DLLVM_BINUTILS_INCDIR=$(BINUTILS_SRCDIR)/include \
-	    -DLLVM_PARALLEL_LINK_JOBS=$(LLVM_PARALLEL_LINK_JOBS) \
-	    $(LLVM_EXTRA_CONFIGURE_FLAGS)
-	+$(LLVM_BUILD_TOOL) $(notdir $@)
-	+$(LLVM_BUILD_TOOL) $(notdir $@) $(subst -,/,$(INSTALL_TARGET))
-	cd $(INSTALL_DIR)/bin && ln -s -f clang $(NEWLIB_TUPLE)-clang && \
-	    ln -s -f clang++ $(NEWLIB_TUPLE)-clang++
 	mkdir -p $(dir $@) && touch $@
 
 # Build and run a few small programs with the installed toolchain.
