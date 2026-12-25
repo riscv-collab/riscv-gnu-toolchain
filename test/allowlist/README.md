@@ -1,44 +1,60 @@
-This folder contain all allowlist files for testsuite result,
-it used for `riscv-gnu-toolchain/scripts/testsuite-filter`,
-naming rule of allowlist file as below:
+# Known failures
 
+`gcc.txt`, `binutils.txt` and `gdb.txt` list the failures that `make report`
+accepts. A missing file is an empty list. `scripts/testsuite/report.py` reads
+them:
+
+    scripts/testsuite/report.py gcc glibc build-gcc-linux-stage2/gcc/testsuite
+
+## Format
+
+```text
+# A comment.
+[libc=glibc abi=ilp32d,lp64d]  reason="Fails now and then"  flaky
+FAIL: gcc.dg/tree-prof/time-profiler-2.c
+
+[xlen=32 ext=v]  bug=PR12345  until=2027-06
+FAIL: gcc.target/riscv/rvv/foo.c
+UNRESOLVED: gcc.target/riscv/rvv/foo.c
 ```
-<toolname>/common.log
-<toolname>/[<lib>.][rv(32|64|128).][<ext>.][<abi>.]log
-```
 
-- `toolname` can be `gcc`, `binutils` or `gdb`.
+A `[conditions]` line holds for all results below it, up to the next one. Copy
+the results from the output of `report.py`. For GCC, the test name is enough: it
+covers all results of that test with the same status. For the other tools, the
+whole line must match.
 
-- `<toolname>/common.log`: Every target/library combination for the `<toolname>`
-  will use this allowlist file.
+A test can be in several sections. One that applies is enough.
 
-- `<toolname>/[<lib>.][rv(32|64|128).][<ext>.][<abi>.]log`: `testsuite-filter`
-  will according the target/library combination to match corresponding allowlist
-  files.
+## Conditions
 
-- For example, rv32im,ilp32/newlib will match following 24 files, and ignored if
-  file not exist:
-    - common.log
-    - newlib.log
-    - rv32.log
-    - ilp32.log
-    - rv32.ilp32.log
-    - newlib.rv32.log
-    - newlib.ilp32.log
-    - newlib.rv32.ilp32.log
-    - i.log
-    - rv32.i.log
-    - i.ilp32.log
-    - rv32.i.ilp32.log
-    - newlib.i.log
-    - newlib.rv32.i.log
-    - newlib.i.ilp32.log
-    - newlib.rv32.i.ilp32.log
-    - m.log
-    - rv32.m.log
-    - m.ilp32.log
-    - rv32.m.ilp32.log
-    - newlib.m.log
-    - newlib.rv32.m.log
-    - newlib.m.ilp32.log
-    - newlib.rv32.m.ilp32.log
+| Condition | Value |
+|-----------|-------|
+| `libc`    | `glibc`, `musl`, `newlib`, `newlib-nano`, `picolibc`, `uclibc` |
+| `xlen`    | `32`, `64` |
+| `abi`     | such as `lp64d` |
+| `ext`     | an extension in `-march` |
+
+All conditions of a section must hold. A comma means "or", and `!=` means "none
+of these":
+
+| Section             | Applies to |
+|---------------------|------------|
+| `[]`                | everything |
+| `[ext=zba,zbb]`     | Zba or Zbb |
+| `[ext=zba ext=zbb]` | Zba and Zbb |
+| `[ext!=v]`          | no V |
+| `[xlen=32 ext=v]`   | rv32 with V |
+
+- Profiles such as `rva23u64` are expanded, and so is `g`. Other implied
+  extensions are not: `[ext=zve64d]` does not apply to `rv64gcv`. Write
+  `[ext=v,zve64d]` for both.
+- `newlib` does not include `newlib-nano`.
+
+## Notes
+
+All of them are optional, and none of them changes the verdict:
+
+- `reason="..."` and `bug=...` say why the tests fail.
+- `until=YYYY-MM` prints a reminder after that month.
+- `flaky` is for tests that pass sometimes. The report lists entries that did
+  not fail in a run, so that they can be removed, but not the flaky ones.

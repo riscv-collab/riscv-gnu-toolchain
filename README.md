@@ -344,6 +344,12 @@ pattern "zb*.c" and "sm*.c" the following command can be used:
 
     RUNTESTFLAGS="riscv.exp=zb*.c\ sm*.c" make report
 
+#### Known failures
+
+`make report` fails only for unexpected results. The known failures are in
+[test/allowlist](test/allowlist/README.md), with the libc, ABI and extensions
+that each one applies to.
+
 #### Comparing two test runs
 
 To see what a change does to the test results, keep the `.sum` files of a run
