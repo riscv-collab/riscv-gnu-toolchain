@@ -344,6 +344,19 @@ pattern "zb*.c" and "sm*.c" the following command can be used:
 
     RUNTESTFLAGS="riscv.exp=zb*.c\ sm*.c" make report
 
+#### Comparing two test runs
+
+To see what a change does to the test results, keep the `.sum` files of a run
+without it and compare:
+
+    scripts/testsuite/compare.py OLD NEW
+
+`OLD` and `NEW` are `.sum` files, or directories that hold them, such as the
+build directory of GCC. The script lists the new failures, the tests that are
+fixed and the ones that no longer run, separately for each multilib. The exit
+status is 1 if there are new failures. With `--strict`, tests that no longer run
+count too.
+
 #### Testing GCC, Binutils, and glibc of a Linux toolchain
 
 The default Makefile target to run toolchain tests is `report`.
