@@ -11,13 +11,38 @@ AC_ARG_WITH(host-toolchain,
 	[with_host_toolchain=no]
 	)
 
+AC_ARG_WITH(host-libs-dir,
+	[AS_HELP_STRING([--with-host-libs-dir=DIR],
+		[Keep the libraries of --with-host-libs=static and their
+		 downloads in DIR, to share them with other build directories.
+		 @<:@the build directory@:>@])])
+AS_CASE([$with_host_libs_dir],
+	[no], [with_host_libs_dir=],
+	[yes], [AC_MSG_ERROR([--with-host-libs-dir needs a directory])])
+AS_IF([test "x$with_host_libs_dir" != x],
+	[host_libs_shared_dir=`mkdir -p "$with_host_libs_dir" && cd "$with_host_libs_dir" && pwd -P`
+	 AS_IF([test "x$host_libs_shared_dir" = x],
+		[AC_MSG_ERROR([cannot use $with_host_libs_dir])])],
+	[host_libs_shared_dir=])
+AC_SUBST(host_libs_shared_dir)
+
+# Set host_libs_dir. A shared directory has one subdirectory for each host
+# compiler and each version of the build scripts: $1 tells the compilers apart.
+set_host_libs_dir() {
+	host_libs_dir=`pwd`/install-host-libs
+	if test "x$host_libs_shared_dir" != x; then
+		host_libs_key=`{ echo "$1"; uname -m; cat "$srcdir/scripts/build-steps/host_libs.py" "$srcdir/scripts/host-libs/wrap.sh"; } | cksum | tr ' ' -`
+		host_libs_dir=$host_libs_shared_dir/$host_libs_key
+	fi
+}
+
 host_toolchain=
 host_toolchain_path=
-host_libs_dir=`pwd`/install-host-libs
 AS_CASE([$with_host_toolchain],
 	[no], [],
 	[pixi],
 	[host_toolchain=pixi
+	 set_host_libs_dir "pixi `cksum < "$srcdir/scripts/host-toolchain/pixi.lock"`"
 	 host_toolchain_dir=`pwd`/host-toolchain
 	 AC_MSG_NOTICE([installing the host toolchain in $host_toolchain_dir])
 	 "$srcdir/scripts/host-toolchain/setup.sh" "$host_toolchain_dir" "$host_libs_dir" ||
@@ -30,7 +55,6 @@ AS_CASE([$with_host_toolchain],
 	[AC_MSG_ERROR([unknown host toolchain: $with_host_toolchain])])
 AC_SUBST(host_toolchain)
 AC_SUBST(host_toolchain_path)
-AC_SUBST(host_libs_dir)
 
 AC_PROG_CC
 AC_PROG_CXX
@@ -538,6 +562,13 @@ AS_CASE([$with_host_libs],
 		 with_host_libs=system],
 		[with_host_libs=static])],
 	[AC_MSG_ERROR([unknown value for --with-host-libs: $with_host_libs])])
+
+AS_IF([test "x$with_host_libs" = xsystem && test "x$host_libs_shared_dir" != x],
+	[AC_MSG_ERROR([--with-host-libs-dir needs --with-host-libs=static])])
+
+AS_IF([test "x$host_toolchain" = x],
+	[set_host_libs_dir "$CC `$CC --version` $CXX `$CXX --version` `getconf GNU_LIBC_VERSION 2>/dev/null`"])
+AC_SUBST(host_libs_dir)
 
 host_pkg_config_dir=
 AS_IF([test "x$with_host_libs" = xstatic],

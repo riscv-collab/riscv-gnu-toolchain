@@ -1,8 +1,11 @@
 """Build the libraries that the host programs use, as static libraries, for
 --with-host-libs=static."""
 
+import fcntl
 import hashlib
+import os
 import platform
+from contextlib import contextmanager
 from functools import partial
 from pathlib import Path
 
@@ -98,20 +101,30 @@ MESON_FLAGS = {
 
 def fetch(run, config, url, sha256):
     """Download URL, if not done yet, and return the path of the file."""
-    path = Path(config.builddir, "host-libs-downloads",
-                url.rsplit("/", 1)[1])
+    name = url.rsplit("/", 1)[1]
+    if config.HOST_LIBS_SHARED_DIR:
+        path = Path(config.HOST_LIBS_SHARED_DIR, "downloads", name)
+    else:
+        path = Path(config.builddir, "host-libs-downloads", name)
     if path.exists() and not run.dry_run and file_hash(path) == sha256:
         return path
     run.sh("mkdir -p %s" % path.parent)
+    # Another build may use the same directory, so PATH must be complete.
+    part = path.with_name("%s.%s-%d" % (name, platform.node(), os.getpid()))
     # A build has many downloads, so one that fails must not stop it.
     for source in [url.replace(GNU, GNU_MIRROR), url, url]:
         try:
-            run.sh("%s %s > %s" % (config.FETCHER, source, path))
+            run.sh("%s %s > %s" % (config.FETCHER, source, part))
         except StepError:
             continue
-        if run.dry_run or file_hash(path) == sha256:
+        if run.dry_run:
             return path
-        print("%s: wrong SHA-256, from %s" % (path, source), flush=True)
+        if file_hash(part) == sha256:
+            part.replace(path)
+            return path
+        print("%s: wrong SHA-256, from %s" % (name, source), flush=True)
+    if part.exists():
+        part.unlink()
     raise StepError(1)
 
 
@@ -119,7 +132,35 @@ def file_hash(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+@contextmanager
+def locked(path):
+    """Hold a lock on the file PATH, which other hosts may use too."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as file:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("waiting for another build: %s" % path, flush=True)
+            fcntl.flock(file, fcntl.LOCK_EX)
+        yield
+
+
 def host_lib(run, config, name):
+    """Build one library, unless a shared directory already has it."""
+    if run.dry_run or not config.HOST_LIBS_SHARED_DIR:
+        return build_host_lib(run, config, name)
+    state = Path(config.HOST_LIBS_DIR, "state")
+    done = state / (name + ".done")
+    with locked(state / (name + ".lock")):
+        if done.exists():
+            print("%s: already in %s" % (name, config.HOST_LIBS_DIR),
+                  flush=True)
+            return
+        build_host_lib(run, config, name)
+        done.touch()
+
+
+def build_host_lib(run, config, name):
     """Build one library in its own source tree."""
     prefix = config.HOST_LIBS_DIR
     archive = fetch(run, config, *LIBRARIES[name])

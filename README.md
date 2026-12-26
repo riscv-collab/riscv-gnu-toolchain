@@ -111,6 +111,10 @@ the prefix.
 - GDB is built without Python, because that needs a shared library. To add it,
   use `make GDB_TARGET_FLAGS_EXTRA=--with-python=python3
   CHECK_HOST_BINARIES_FLAGS="--allow 'libpython3*'"`.
+- `--with-host-libs-dir=DIR` keeps the libraries and their downloads in `DIR`.
+  Other build directories with the same option and the same host compiler then
+  use them, instead of building them again. Several builds can run at the same
+  time. Do not remove `DIR` while a build uses it.
 - `--with-host-libs=system` uses the libraries of the host instead. This is the
   default on other systems, and with `--with-host`, `--enable-host-gcc` or
   `--enable-host-static-libs`.
