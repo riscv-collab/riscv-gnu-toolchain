@@ -104,6 +104,28 @@ CentOS 7. `make check-host-binaries` checks this for the installed programs.
 - The versions are in `scripts/host-toolchain/pixi.lock`, and everything is
   installed in the build directory.
 
+### Building only some components
+
+With a toolchain that is already built, you can build only a part of it again,
+such as GCC:
+
+    ./configure --prefix=/opt/riscv-new --with-prebuilt-toolchain=/opt/riscv \
+        --with-components=gcc
+    make
+
+This copies all of `/opt/riscv` to the prefix, and then builds and installs the
+listed components over it. `/opt/riscv` itself does not change. The list can
+have `binutils`, `gcc`, `libc`, `gdb`, `llvm`, `qemu` and `spike`, separated by
+commas.
+
+- Use the option for the C library as usual, such as `--enable-linux`. The
+  target must be the same, such as `riscv64-unknown-linux-gnu`.
+- The architecture, ABI, tuning, code model and multilibs default to those of
+  the prebuilt GCC.
+- Only the listed components are built. For example, a new C library does not
+  build `libstdc++` again.
+- `make check-gcc` and the like only work for the listed components.
+
 ### Multilib
 
 Add `--enable-multilib` to build runtime libraries for both 32-bit and

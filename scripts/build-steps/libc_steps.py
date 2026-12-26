@@ -139,6 +139,11 @@ skip_sanity_check = true
 """
 
 
+def linux_headers(run, config):
+    run.sh("mkdir -p %s/usr/" % config.SYSROOT)
+    run.sh("cp -a %s %s/usr/" % (config.LINUX_HEADERS_SRCDIR, config.SYSROOT))
+
+
 def install_headers(run, config, src, triple, cc):
     """Install only the headers of glibc or musl."""
     run.new_dir()
@@ -248,6 +253,7 @@ DEVEL_PREFIX="/usr"
 
 
 LIBC_STEPS = {
+    "build-linux-headers": linux_headers,
     "build-newlib": newlib,
     "build-newlib-nano": newlib_nano,
     "merge-newlib-nano": merge_newlib_nano,

@@ -27,6 +27,14 @@ ROOT = HERE.parent.parent
 
 CHECK = ["check-gcc", "check-binutils", "check-gdb", "check-dhrystone"]
 
+PREBUILT = "--with-prebuilt-toolchain=../prebuilt"
+# The build must take these over from the GCC of the prebuilt toolchain.
+PREBUILT_GCC = """#!/bin/sh
+echo "Configured with: /x/configure --with-arch=rv64imac --with-abi=lp64 \
+--with-tune=rocket '--with-specs=%{!mcmodel*:-mcmodel=medany}' \
+--enable-default-pie --disable-multilib" >&2
+"""
+
 # name -> (configure options, make goals)
 CONFIGS = {
     "newlib": ([], ["all", *CHECK, "check-gcc-newlib-nano",
@@ -61,6 +69,12 @@ CONFIGS = {
     "musl-llvm": (["--enable-musl", "--enable-llvm"], ["all"]),
     "uclibc": (["--enable-uclibc"], ["all", "check-smoke"]),
     "picolibc": (["--enable-picolibc"], ["all", "check-smoke"]),
+    "newlib-prebuilt": ([PREBUILT, "--with-components=gcc"],
+                        ["all", "check-gcc"]),
+    "linux-prebuilt": (["--enable-linux", PREBUILT,
+                        "--with-components=binutils,libc,qemu"], ["all"]),
+    "musl-prebuilt": (["--enable-musl", PREBUILT,
+                       "--with-components=gcc,llvm"], ["all"]),
 }
 
 SOURCES = ["gcc", "binutils", "newlib", "picolibc", "glibc", "musl", "uclibc",
@@ -176,6 +190,12 @@ def setup(work, tuples):
     for cmd in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "x"]):
         subprocess.run(["git", "-C", gcc, *cmd], env=git_env, check=True)
     (gcc / ".git/info/exclude").write_text("*\n")
+
+    prebuilt = work / "prebuilt"
+    write(prebuilt / f"bin/{tuples}-gcc", PREBUILT_GCC, executable=True)
+    for name in ["bin/qemu-riscv64", "share/riscv-exec/qemu-extensions.txt",
+                 f"lib/gcc/{tuples}/1/old", "lib/clang/1/old", "copied"]:
+        write(prebuilt / name, "")
 
     # Files that the build copies from its own install and build trees.
     prefix = work / "prefix"

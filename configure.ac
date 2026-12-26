@@ -135,6 +135,89 @@ AS_IF([test "x$enable_linux" = xyes],
 	[AC_SUBST(default_target, newlib)],
 	[AC_SUBST(default_target, newlib)])
 
+AC_ARG_WITH(prebuilt-toolchain,
+	[AS_HELP_STRING([--with-prebuilt-toolchain=DIR],
+		[Copy the toolchain in DIR to the prefix, and build only what
+		 --with-components lists. Options such as --with-arch default to
+		 those of the prebuilt GCC])],
+	[],
+	[with_prebuilt_toolchain=no]
+	)
+AC_ARG_WITH(components,
+	[AS_HELP_STRING([--with-components=LIST],
+		[What to build over the prebuilt toolchain, such as gcc or
+		 binutils,gcc. LIST can have binutils, gcc, libc, gdb, llvm,
+		 qemu and spike])],
+	[],
+	[with_components=no]
+	)
+
+prebuilt_toolchain=
+components=
+AS_IF([test "x$with_prebuilt_toolchain" = xno],
+	[AS_IF([test "x$with_components" != xno],
+		[AC_MSG_ERROR([--with-components needs --with-prebuilt-toolchain])])],
+	[prebuilt_toolchain=`cd "$with_prebuilt_toolchain" 2>/dev/null && pwd -P`
+	 AS_IF([test "x$prebuilt_toolchain" = x],
+		[AC_MSG_ERROR([not a directory: $with_prebuilt_toolchain])])
+	 real_prefix=`cd "$prefix" 2>/dev/null && pwd -P || echo "$prefix"`
+	 AS_CASE([$real_prefix/],
+		[$prebuilt_toolchain/*], [AC_MSG_ERROR([--prefix must be outside the prebuilt toolchain])])
+
+	 components=`echo "$with_components" | tr , ' '`
+	 dnl To ask for LLVM is to ask to build it.
+	 AS_CASE([" $components "],
+		[*" llvm "*], [enable_llvm=yes],
+		[AS_IF([test "x$enable_llvm" = xyes], [components="$components llvm"])])
+	 AS_CASE([" $components "], [*" gdb "*], [enable_gdb=yes])
+	 for component in $components; do
+	   AS_CASE([$component],
+		[binutils | gcc | libc | gdb | llvm | qemu | spike], [],
+		[no | yes], [AC_MSG_ERROR([--with-prebuilt-toolchain needs --with-components])],
+		[AC_MSG_ERROR([unknown component: $component])])
+	 done
+
+	 AS_CASE([$default_target],
+		[linux], [prebuilt_os=linux-gnu],
+		[musl | uclibc], [prebuilt_os=linux-$default_target],
+		[prebuilt_os=elf])
+	 AS_CASE([$with_arch],
+		[*rv32*], [prebuilt_cpu=riscv32],
+		[?*], [prebuilt_cpu=riscv64],
+		[prebuilt_cpu='riscv[[36]][[24]]'])
+	 AS_IF([test "x$with_endian" = xbig], [prebuilt_cpu=${prebuilt_cpu}be])
+	 set dummy "$prebuilt_toolchain"/bin/$prebuilt_cpu-unknown-$prebuilt_os-gcc
+	 AS_IF([test $[]# -gt 2],
+		[AC_MSG_ERROR([the prebuilt toolchain has more than one GCC: use --with-arch])])
+	 prebuilt_flags=`"$[]2" -v 2>&1` ||
+	   AC_MSG_ERROR([the prebuilt toolchain has no GCC that runs here: $[]2])
+
+	 dnl What is built must fit to the rest, so use the same settings.
+	 prebuilt_flag () {
+	   echo "$prebuilt_flags" | sed -n "s/^Configured with:.* '*--$[]1=\\([[^ ']]*\\).*/\\1/p"
+	 }
+	 dnl default_to <variable> <value>: for an option that is not given.
+	 default_to () {
+	   eval "test \"x\$$[]1\" != x" || test "x$[]2" = x || eval "$[]1=\$[]2"
+	 }
+	 prebuilt_abi=`prebuilt_flag with-abi`
+	 AS_IF([test "x$with_arch" = x],
+		[default_to with_arch "`prebuilt_flag with-arch`"
+		 default_to with_abi "$prebuilt_abi"])
+	 default_to with_tune "`prebuilt_flag with-tune`"
+	 default_to with_isa_spec "`prebuilt_flag with-isa-spec`"
+	 default_to with_cmodel "`echo "$prebuilt_flags" |
+	   sed -n 's/^Configured with:.*:-mcmodel=\([[a-z]]*\)}.*/\1/p'`"
+	 AS_IF([test "x$enable_multilib$with_multilib_generator" = x],
+		[default_to with_multilib_generator "`prebuilt_flag with-multilib-generator`"
+		 AS_CASE([$with_multilib_generator/$prebuilt_flags],
+			[/*--enable-multilib*], [enable_multilib=yes])])
+	 AS_CASE([$prebuilt_flags],
+		[*--enable-default-pie*], [default_to enable_default_pie yes])
+	 AC_MSG_NOTICE([building $components over $prebuilt_toolchain (arch: ${with_arch-default}, abi: ${with_abi-default})])])
+AC_SUBST(prebuilt_toolchain)
+AC_SUBST(components)
+
 AC_ARG_ENABLE(debug_info,
 	[AS_HELP_STRING([--enable-debug-info],
 		[build glibc/musl/newlibc/libgcc with debug information])])
@@ -245,6 +328,9 @@ AS_IF([test "x$with_abi" = xdefault],
 		[*rv32*], [with_abi=ilp32],
 		[AC_MSG_ERROR([Unknown arch])]
 	)])
+
+AS_IF([test "x$prebuilt_abi" != x && test "x$prebuilt_abi" != "x$with_abi" && test "x$enable_multilib" != xyes && test "x${with_multilib_generator-no}" = xno],
+	[AC_MSG_ERROR([the prebuilt toolchain uses the ABI $prebuilt_abi, not $with_abi])])
 
 AC_SUBST(WITH_ARCH, --with-arch=$with_arch)
 AC_SUBST(WITH_ABI, --with-abi=$with_abi)

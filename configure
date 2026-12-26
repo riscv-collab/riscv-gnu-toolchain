@@ -667,6 +667,8 @@ host_static_lib_dir
 host_static_libs
 enable_default_pie
 debug_info
+components
+prebuilt_toolchain
 default_target
 FETCHER
 FTP
@@ -747,6 +749,8 @@ enable_linux
 enable_musl
 enable_uclibc
 enable_picolibc
+with_prebuilt_toolchain
+with_components
 enable_debug_info
 enable_default_pie
 enable_host_static_libs
@@ -1453,6 +1457,13 @@ Optional Packages:
                           instead of using the ones of the host. The toolchain
                           then runs on any Linux with glibc 2.17 or later.
                           [--without-host-toolchain]
+  --with-prebuilt-toolchain=DIR
+                          Copy the toolchain in DIR to the prefix, and build
+                          only what --with-components lists. Options such as
+                          --with-arch default to those of the prebuilt GCC
+  --with-components=LIST  What to build over the prebuilt toolchain, such as
+                          gcc or binutils,gcc. LIST can have binutils, gcc,
+                          libc, gdb, llvm, qemu and spike
   --with-arch=rv64gc      Sets the base RISC-V ISA, defaults to rv64gc
   --with-abi=lp64d        Sets the base RISC-V ABI, defaults to lp64d
   --with-tune=generic     Set the base RISC-V CPU, defaults to GCC's default
@@ -5152,6 +5163,142 @@ else $as_nop
 
 fi
 
+
+# Check whether --with-prebuilt-toolchain was given.
+if test ${with_prebuilt_toolchain+y}
+then :
+  withval=$with_prebuilt_toolchain;
+else $as_nop
+  with_prebuilt_toolchain=no
+
+fi
+
+
+# Check whether --with-components was given.
+if test ${with_components+y}
+then :
+  withval=$with_components;
+else $as_nop
+  with_components=no
+
+fi
+
+
+prebuilt_toolchain=
+components=
+if test "x$with_prebuilt_toolchain" = xno
+then :
+  if test "x$with_components" != xno
+then :
+  as_fn_error $? "--with-components needs --with-prebuilt-toolchain" "$LINENO" 5
+fi
+else $as_nop
+  prebuilt_toolchain=`cd "$with_prebuilt_toolchain" 2>/dev/null && pwd -P`
+	 if test "x$prebuilt_toolchain" = x
+then :
+  as_fn_error $? "not a directory: $with_prebuilt_toolchain" "$LINENO" 5
+fi
+	 real_prefix=`cd "$prefix" 2>/dev/null && pwd -P || echo "$prefix"`
+	 case $real_prefix/ in #(
+  $prebuilt_toolchain/*) :
+    as_fn_error $? "--prefix must be outside the prebuilt toolchain" "$LINENO" 5 ;; #(
+  *) :
+     ;;
+esac
+
+	 components=`echo "$with_components" | tr , ' '`
+	 	 case " $components " in #(
+  *" llvm "*) :
+    enable_llvm=yes ;; #(
+  *) :
+    if test "x$enable_llvm" = xyes
+then :
+  components="$components llvm"
+fi ;;
+esac
+	 case " $components " in #(
+  *" gdb "*) :
+    enable_gdb=yes ;; #(
+  *) :
+     ;;
+esac
+	 for component in $components; do
+	   case $component in #(
+  binutils | gcc | libc | gdb | llvm | qemu | spike) :
+     ;; #(
+  no | yes) :
+    as_fn_error $? "--with-prebuilt-toolchain needs --with-components" "$LINENO" 5 ;; #(
+  *) :
+    as_fn_error $? "unknown component: $component" "$LINENO" 5 ;;
+esac
+	 done
+
+	 case $default_target in #(
+  linux) :
+    prebuilt_os=linux-gnu ;; #(
+  musl | uclibc) :
+    prebuilt_os=linux-$default_target ;; #(
+  *) :
+    prebuilt_os=elf ;;
+esac
+	 case $with_arch in #(
+  *rv32*) :
+    prebuilt_cpu=riscv32 ;; #(
+  ?*) :
+    prebuilt_cpu=riscv64 ;; #(
+  *) :
+    prebuilt_cpu='riscv[36][24]' ;;
+esac
+	 if test "x$with_endian" = xbig
+then :
+  prebuilt_cpu=${prebuilt_cpu}be
+fi
+	 set dummy "$prebuilt_toolchain"/bin/$prebuilt_cpu-unknown-$prebuilt_os-gcc
+	 if test $# -gt 2
+then :
+  as_fn_error $? "the prebuilt toolchain has more than one GCC: use --with-arch" "$LINENO" 5
+fi
+	 prebuilt_flags=`"$2" -v 2>&1` ||
+	   as_fn_error $? "the prebuilt toolchain has no GCC that runs here: $2" "$LINENO" 5
+
+	 	 prebuilt_flag () {
+	   echo "$prebuilt_flags" | sed -n "s/^Configured with:.* '*--$1=\\([^ ']*\\).*/\\1/p"
+	 }
+	 	 default_to () {
+	   eval "test \"x\$$1\" != x" || test "x$2" = x || eval "$1=\$2"
+	 }
+	 prebuilt_abi=`prebuilt_flag with-abi`
+	 if test "x$with_arch" = x
+then :
+  default_to with_arch "`prebuilt_flag with-arch`"
+		 default_to with_abi "$prebuilt_abi"
+fi
+	 default_to with_tune "`prebuilt_flag with-tune`"
+	 default_to with_isa_spec "`prebuilt_flag with-isa-spec`"
+	 default_to with_cmodel "`echo "$prebuilt_flags" |
+	   sed -n 's/^Configured with:.*:-mcmodel=\([a-z]*\)}.*/\1/p'`"
+	 if test "x$enable_multilib$with_multilib_generator" = x
+then :
+  default_to with_multilib_generator "`prebuilt_flag with-multilib-generator`"
+		 case $with_multilib_generator/$prebuilt_flags in #(
+  /*--enable-multilib*) :
+    enable_multilib=yes ;; #(
+  *) :
+     ;;
+esac
+fi
+	 case $prebuilt_flags in #(
+  *--enable-default-pie*) :
+    default_to enable_default_pie yes ;; #(
+  *) :
+     ;;
+esac
+	 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: building $components over $prebuilt_toolchain (arch: ${with_arch-default}, abi: ${with_abi-default})" >&5
+printf "%s\n" "$as_me: building $components over $prebuilt_toolchain (arch: ${with_arch-default}, abi: ${with_abi-default})" >&6;}
+fi
+
+
+
 # Check whether --enable-debug_info was given.
 if test ${enable_debug_info+y}
 then :
@@ -5320,6 +5467,11 @@ then :
     as_fn_error $? "Unknown arch" "$LINENO" 5
 	 ;;
 esac
+fi
+
+if test "x$prebuilt_abi" != x && test "x$prebuilt_abi" != "x$with_abi" && test "x$enable_multilib" != xyes && test "x${with_multilib_generator-no}" = xno
+then :
+  as_fn_error $? "the prebuilt toolchain uses the ABI $prebuilt_abi, not $with_abi" "$LINENO" 5
 fi
 
 WITH_ARCH=--with-arch=$with_arch
