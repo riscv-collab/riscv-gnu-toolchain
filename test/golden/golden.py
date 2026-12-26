@@ -35,6 +35,17 @@ echo "Configured with: /x/configure --with-arch=rv64imac --with-abi=lp64 \
 --enable-default-pie --disable-multilib" >&2
 """
 
+# A host GCC for --enable-native. It also makes programs for the real host.
+NATIVE_GCC = """#!/bin/sh
+case "$*" in
+  -dumpmachine) echo riscv64-linux-gnu ;;
+  -dumpversion) echo 1 ;;
+  -v) echo "Configured with: ../src/configure --with-pkgversion='x y' \
+--enable-default-pie --with-abi=lp64d --with-tune=x --with-arch=rv64gcv" >&2 ;;
+  *) exec "%s" "$@" ;;
+esac
+"""
+
 # name -> (configure options, make goals). The default here is
 # --with-host-libs=system, because the static ones need a download.
 CONFIGS = {
@@ -70,6 +81,10 @@ CONFIGS = {
     "musl-llvm": (["--enable-musl", "--enable-llvm"], ["all"]),
     "uclibc": (["--enable-uclibc"], ["all", "check-smoke"]),
     "picolibc": (["--enable-picolibc"], ["all", "check-smoke"]),
+    "native": (["--enable-native"], ["all", "check-gcc", "check-binutils"]),
+    "native-gcc": (["--enable-native", "--with-components=gcc",
+                    "--enable-bootstrap", "--with-host-libs=static"],
+                   ["all"]),
     "newlib-static-host-libs": (
         ["--with-host-libs=static", "--enable-llvm"], ["all", "build-sim"]),
     "newlib-prebuilt": ([PREBUILT, "--with-components=gcc"],
@@ -289,6 +304,12 @@ def record(name):
             # The build would take the fake sources for submodules.
             raise RuntimeError("set TMPDIR to a directory outside the repo")
         setup(work, target_tuple(options))
+        if "--enable-native" in options:
+            write(work / "tools/gcc", NATIVE_GCC % shutil.which("gcc"),
+                  executable=True)
+            shutil.copy(work / "tools/gcc", work / "prefix/bin/gcc")
+            for tool in ["as", "ld"]:
+                (work / "tools" / tool).symlink_to(shutil.which(tool))
         build = work / "build"
         # Nothing else from the caller's environment may reach the build.
         env = {"HOME": str(work), "LC_ALL": "C", "TMPDIR": str(work),
@@ -306,6 +327,9 @@ def record(name):
             if run.returncode:
                 tail = "\n".join(run.stdout.splitlines()[-15:])
                 raise RuntimeError(f"{name}: {cmd[0]} failed\n{tail}")
+            warning = re.search(r"^Makefile:\d+: warning: .*", run.stdout, re.M)
+            if warning:
+                raise RuntimeError(f"{name}: {warning[0]}")
         log = normalize((work / "log").read_text(), work)
         files = normalize(installed(work / "prefix"), work)
     head = "".join(" ".join(["#", tool, *words]) + "\n"

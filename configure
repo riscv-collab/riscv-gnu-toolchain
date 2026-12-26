@@ -669,6 +669,9 @@ host_static_lib_dir
 host_static_libs
 enable_default_pie
 debug_info
+enable_bootstrap
+native_ld
+native_as
 components
 prebuilt_toolchain
 default_target
@@ -751,8 +754,10 @@ enable_linux
 enable_musl
 enable_uclibc
 enable_picolibc
+enable_native
 with_prebuilt_toolchain
 with_components
+enable_bootstrap
 enable_debug_info
 enable_default_pie
 enable_host_static_libs
@@ -1433,6 +1438,12 @@ Optional Features:
                           [--disable-uclibc]
   --enable-picolibc       set picolibc as the default make target
                           [--disable-picolibc]
+  --enable-native         build tools that run on this RISC-V Linux machine
+                          and make programs for it. They use its C library,
+                          and also everything else that --with-components does
+                          not list [--disable-native]
+  --enable-bootstrap      with --enable-native, build GCC with itself
+                          [--disable-bootstrap]
   --enable-debug-info     build glibc/musl/newlibc/libgcc with debug
                           information
   --enable-default-pie    build linux toolchain with default PIE
@@ -1464,9 +1475,11 @@ Optional Packages:
                           Copy the toolchain in DIR to the prefix, and build
                           only what --with-components lists. Options such as
                           --with-arch default to those of the prebuilt GCC
-  --with-components=LIST  What to build over the prebuilt toolchain, such as
-                          gcc or binutils,gcc. LIST can have binutils, gcc,
-                          libc, gdb, llvm, qemu and spike
+  --with-components=LIST  What to build over the prebuilt toolchain, or with
+                          --enable-native, such as gcc or binutils,gcc. LIST
+                          can have binutils, gcc, libc, gdb, llvm, qemu and
+                          spike. Only the first two and gdb work with
+                          --enable-native, and are its default
   --with-arch=rv64gc      Sets the base RISC-V ISA, defaults to rv64gc
   --with-abi=lp64d        Sets the base RISC-V ABI, defaults to lp64d
   --with-tune=generic     Set the base RISC-V CPU, defaults to GCC's default
@@ -5140,7 +5153,18 @@ then :
 fi
 
 
-if test "x$enable_linux" = xyes
+# Check whether --enable-native was given.
+if test ${enable_native+y}
+then :
+  enableval=$enable_native;
+fi
+
+
+if test "x$enable_native" = xyes
+then :
+  default_target=native
+
+elif test "x$enable_linux" = xyes
 then :
   default_target=linux
 
@@ -5186,13 +5210,90 @@ else $as_nop
 fi
 
 
+# For the settings of another GCC. What is built must fit to the rest, so it
+# uses the same ones.
+configured_with () {
+  echo "$gcc_settings" | sed -n "s/^Configured with:.* '*--$1=\\([^ ']*\\).*/\\1/p"
+}
+# default_to <variable> <value>: for an option that is not given.
+default_to () {
+  eval "test \"x\$$1\" != x" || test "x$2" = x || eval "$1=\$2"
+}
+
 prebuilt_toolchain=
 components=
-if test "x$with_prebuilt_toolchain" = xno
+native_as=
+native_ld=
+if test "x$enable_native" = xyes
+then :
+  if test "x$with_prebuilt_toolchain" != xno
+then :
+  as_fn_error $? "--enable-native does not work with --with-prebuilt-toolchain" "$LINENO" 5
+fi
+	 if test "x${with_host-default}" != xdefault || test "x$enable_multilib" = xyes || test "x${with_multilib_generator-no}" != xno || test "x$enable_llvm" = xyes
+then :
+  as_fn_error $? "--enable-native does not work with --with-host, multilib or --enable-llvm" "$LINENO" 5
+fi
+	 case `$CC -dumpmachine` in #(
+  riscv*-linux*) :
+     ;; #(
+  *) :
+    as_fn_error $? "--enable-native needs a RISC-V Linux machine" "$LINENO" 5 ;;
+esac
+	 if test "x$with_components" = xno
+then :
+  components="binutils gcc"
+		 if test "x$enable_gdb" != xno
+then :
+  components="$components gdb"
+fi
+else $as_nop
+  components=`echo "$with_components" | tr , ' '`
+fi
+	 for component in $components; do
+	   case $component in #(
+  binutils | gcc | gdb) :
+     ;; #(
+  *) :
+    as_fn_error $? "--enable-native cannot build this component: $component" "$LINENO" 5 ;;
+esac
+	 done
+
+	 	 gcc_settings=`$CC -v 2>&1`
+	 if test "x`configured_with with-arch`" = x
+then :
+  gcc_settings=`gcc -v 2>&1`
+fi
+	 if test "x$with_arch" = x
+then :
+  default_to with_arch "`configured_with with-arch`"
+		 default_to with_abi "`configured_with with-abi`"
+fi
+	 case $gcc_settings in #(
+  *--enable-default-pie*) :
+    default_to enable_default_pie yes ;; #(
+  *) :
+     ;;
+esac
+
+	 case " $components " in #(
+  *" binutils "*) :
+     ;; #(
+  *) :
+    native_as=`command -v as`
+		 native_ld=`command -v ld`
+		 if test "x$native_as" = x || test "x$native_ld" = x
+then :
+  as_fn_error $? "this machine has no as or ld: add binutils to --with-components" "$LINENO" 5
+fi ;;
+esac
+	 { printf "%s\n" "$as_me:${as_lineno-$LINENO}: building $components for this machine (arch: ${with_arch-default}, abi: ${with_abi-default}, as: ${native_as:-new}, ld: ${native_ld:-new})" >&5
+printf "%s\n" "$as_me: building $components for this machine (arch: ${with_arch-default}, abi: ${with_abi-default}, as: ${native_as:-new}, ld: ${native_ld:-new})" >&6;}
+elif test "x$with_prebuilt_toolchain" = xno
 then :
   if test "x$with_components" != xno
 then :
-  as_fn_error $? "--with-components needs --with-prebuilt-toolchain" "$LINENO" 5
+  as_fn_error $? "--with-components needs --with-prebuilt-toolchain or --enable-native" "$LINENO" 5
 fi
 else $as_nop
   prebuilt_toolchain=`cd "$with_prebuilt_toolchain" 2>/dev/null && pwd -P`
@@ -5260,36 +5361,30 @@ fi
 then :
   as_fn_error $? "the prebuilt toolchain has more than one GCC: use --with-arch" "$LINENO" 5
 fi
-	 prebuilt_flags=`"$2" -v 2>&1` ||
+	 gcc_settings=`"$2" -v 2>&1` ||
 	   as_fn_error $? "the prebuilt toolchain has no GCC that runs here: $2" "$LINENO" 5
 
-	 	 prebuilt_flag () {
-	   echo "$prebuilt_flags" | sed -n "s/^Configured with:.* '*--$1=\\([^ ']*\\).*/\\1/p"
-	 }
-	 	 default_to () {
-	   eval "test \"x\$$1\" != x" || test "x$2" = x || eval "$1=\$2"
-	 }
-	 prebuilt_abi=`prebuilt_flag with-abi`
+	 prebuilt_abi=`configured_with with-abi`
 	 if test "x$with_arch" = x
 then :
-  default_to with_arch "`prebuilt_flag with-arch`"
+  default_to with_arch "`configured_with with-arch`"
 		 default_to with_abi "$prebuilt_abi"
 fi
-	 default_to with_tune "`prebuilt_flag with-tune`"
-	 default_to with_isa_spec "`prebuilt_flag with-isa-spec`"
-	 default_to with_cmodel "`echo "$prebuilt_flags" |
+	 default_to with_tune "`configured_with with-tune`"
+	 default_to with_isa_spec "`configured_with with-isa-spec`"
+	 default_to with_cmodel "`echo "$gcc_settings" |
 	   sed -n 's/^Configured with:.*:-mcmodel=\([a-z]*\)}.*/\1/p'`"
 	 if test "x$enable_multilib$with_multilib_generator" = x
 then :
-  default_to with_multilib_generator "`prebuilt_flag with-multilib-generator`"
-		 case $with_multilib_generator/$prebuilt_flags in #(
+  default_to with_multilib_generator "`configured_with with-multilib-generator`"
+		 case $with_multilib_generator/$gcc_settings in #(
   /*--enable-multilib*) :
     enable_multilib=yes ;; #(
   *) :
      ;;
 esac
 fi
-	 case $prebuilt_flags in #(
+	 case $gcc_settings in #(
   *--enable-default-pie*) :
     default_to enable_default_pie yes ;; #(
   *) :
@@ -5300,6 +5395,27 @@ printf "%s\n" "$as_me: building $components over $prebuilt_toolchain (arch: ${wi
 fi
 
 
+
+
+
+# Check whether --enable-bootstrap was given.
+if test ${enable_bootstrap+y}
+then :
+  enableval=$enable_bootstrap;
+fi
+
+if test "x$enable_bootstrap" = xyes
+then :
+  if test "x$enable_native" != xyes
+then :
+  as_fn_error $? "--enable-bootstrap needs --enable-native" "$LINENO" 5
+fi
+	 enable_bootstrap=--enable-bootstrap
+
+else $as_nop
+  enable_bootstrap=--disable-bootstrap
+
+fi
 
 # Check whether --enable-debug_info was given.
 if test ${enable_debug_info+y}
@@ -5630,6 +5746,10 @@ if test "x$with_cmodel" != xno
 then :
   cmodel=-mcmodel=$with_cmodel
   gcc_with_specs="--with-specs='%{!mcmodel*:-mcmodel=$with_cmodel}'"
+elif test "x$enable_native" = xyes
+then :
+  cmodel=
+  gcc_with_specs=
 else $as_nop
   cmodel=-mcmodel=medlow
   gcc_with_specs="--with-specs='%{!mcmodel*:-mcmodel=medlow}'"

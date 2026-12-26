@@ -137,6 +137,24 @@ commas.
   build `libstdc++` again.
 - `make check-gcc` and the like only work for the listed components.
 
+### Building on a RISC-V machine
+
+On RISC-V Linux, `--enable-native` builds tools for the machine itself. They
+use its C library and run its programs directly, without a simulator:
+
+    ./configure --prefix=$HOME/tc --enable-native --with-components=gcc
+    make
+    make check-gcc
+
+- The components are `binutils`, `gcc` and `gdb`, and by default all of them.
+  GCC uses the assembler and the linker of the system, unless `binutils` is
+  in the list. The programs have no prefix, such as `$HOME/tc/bin/gcc`.
+- The architecture, ABI and default PIE are those of the system GCC. An older
+  GCC may not know all of its extensions: then use `--with-arch`.
+- `--enable-bootstrap` builds GCC with itself.
+- `make check-gcc`, `make check-binutils` and `make check-gdb` run the tests of
+  what was built. There is no known-failure list for them yet.
+
 ### Multilib
 
 Add `--enable-multilib` to build runtime libraries for both 32-bit and

@@ -121,7 +121,15 @@ AC_ARG_ENABLE(picolibc,
 	[AS_HELP_STRING([--enable-picolibc],
 		[set picolibc as the default make target @<:@--disable-picolibc@:>@])])
 
-AS_IF([test "x$enable_linux" = xyes],
+AC_ARG_ENABLE(native,
+	[AS_HELP_STRING([--enable-native],
+		[build tools that run on this RISC-V Linux machine and make programs
+		 for it. They use its C library, and also everything else that
+		 --with-components does not list @<:@--disable-native@:>@])])
+
+AS_IF([test "x$enable_native" = xyes],
+	[AC_SUBST(default_target, native)],
+	[test "x$enable_linux" = xyes],
 	[AC_SUBST(default_target, linux)],
 	[test "x$enable_musl" = xyes],
 	[AC_SUBST(default_target, musl)],
@@ -143,18 +151,65 @@ AC_ARG_WITH(prebuilt-toolchain,
 	)
 AC_ARG_WITH(components,
 	[AS_HELP_STRING([--with-components=LIST],
-		[What to build over the prebuilt toolchain, such as gcc or
-		 binutils,gcc. LIST can have binutils, gcc, libc, gdb, llvm,
-		 qemu and spike])],
+		[What to build over the prebuilt toolchain, or with
+		 --enable-native, such as gcc or binutils,gcc. LIST can have
+		 binutils, gcc, libc, gdb, llvm, qemu and spike. Only the first
+		 two and gdb work with --enable-native, and are its default])],
 	[],
 	[with_components=no]
 	)
 
+# For the settings of another GCC. What is built must fit to the rest, so it
+# uses the same ones.
+configured_with () {
+  echo "$gcc_settings" | sed -n "s/^Configured with:.* '*--$[]1=\\([[^ ']]*\\).*/\\1/p"
+}
+# default_to <variable> <value>: for an option that is not given.
+default_to () {
+  eval "test \"x\$$[]1\" != x" || test "x$[]2" = x || eval "$[]1=\$[]2"
+}
+
 prebuilt_toolchain=
 components=
-AS_IF([test "x$with_prebuilt_toolchain" = xno],
+native_as=
+native_ld=
+AS_IF([test "x$enable_native" = xyes],
+	[AS_IF([test "x$with_prebuilt_toolchain" != xno],
+		[AC_MSG_ERROR([--enable-native does not work with --with-prebuilt-toolchain])])
+	 AS_IF([test "x${with_host-default}" != xdefault || test "x$enable_multilib" = xyes || test "x${with_multilib_generator-no}" != xno || test "x$enable_llvm" = xyes],
+		[AC_MSG_ERROR([--enable-native does not work with --with-host, multilib or --enable-llvm])])
+	 AS_CASE([`$CC -dumpmachine`],
+		[riscv*-linux*], [],
+		[AC_MSG_ERROR([--enable-native needs a RISC-V Linux machine])])
+	 AS_IF([test "x$with_components" = xno],
+		[components="binutils gcc"
+		 AS_IF([test "x$enable_gdb" != xno], [components="$components gdb"])],
+		[components=`echo "$with_components" | tr , ' '`])
+	 for component in $components; do
+	   AS_CASE([$component],
+		[binutils | gcc | gdb], [],
+		[AC_MSG_ERROR([--enable-native cannot build this component: $component])])
+	 done
+
+	 dnl Not every host compiler is GCC.
+	 gcc_settings=`$CC -v 2>&1`
+	 AS_IF([test "x`configured_with with-arch`" = x], [gcc_settings=`gcc -v 2>&1`])
+	 AS_IF([test "x$with_arch" = x],
+		[default_to with_arch "`configured_with with-arch`"
+		 default_to with_abi "`configured_with with-abi`"])
+	 AS_CASE([$gcc_settings],
+		[*--enable-default-pie*], [default_to enable_default_pie yes])
+
+	 AS_CASE([" $components "],
+		[*" binutils "*], [],
+		[native_as=`command -v as`
+		 native_ld=`command -v ld`
+		 AS_IF([test "x$native_as" = x || test "x$native_ld" = x],
+			[AC_MSG_ERROR([this machine has no as or ld: add binutils to --with-components])])])
+	 AC_MSG_NOTICE([building $components for this machine (arch: ${with_arch-default}, abi: ${with_abi-default}, as: ${native_as:-new}, ld: ${native_ld:-new})])],
+	[test "x$with_prebuilt_toolchain" = xno],
 	[AS_IF([test "x$with_components" != xno],
-		[AC_MSG_ERROR([--with-components needs --with-prebuilt-toolchain])])],
+		[AC_MSG_ERROR([--with-components needs --with-prebuilt-toolchain or --enable-native])])],
 	[prebuilt_toolchain=`cd "$with_prebuilt_toolchain" 2>/dev/null && pwd -P`
 	 AS_IF([test "x$prebuilt_toolchain" = x],
 		[AC_MSG_ERROR([not a directory: $with_prebuilt_toolchain])])
@@ -187,34 +242,37 @@ AS_IF([test "x$with_prebuilt_toolchain" = xno],
 	 set dummy "$prebuilt_toolchain"/bin/$prebuilt_cpu-unknown-$prebuilt_os-gcc
 	 AS_IF([test $[]# -gt 2],
 		[AC_MSG_ERROR([the prebuilt toolchain has more than one GCC: use --with-arch])])
-	 prebuilt_flags=`"$[]2" -v 2>&1` ||
+	 gcc_settings=`"$[]2" -v 2>&1` ||
 	   AC_MSG_ERROR([the prebuilt toolchain has no GCC that runs here: $[]2])
 
-	 dnl What is built must fit to the rest, so use the same settings.
-	 prebuilt_flag () {
-	   echo "$prebuilt_flags" | sed -n "s/^Configured with:.* '*--$[]1=\\([[^ ']]*\\).*/\\1/p"
-	 }
-	 dnl default_to <variable> <value>: for an option that is not given.
-	 default_to () {
-	   eval "test \"x\$$[]1\" != x" || test "x$[]2" = x || eval "$[]1=\$[]2"
-	 }
-	 prebuilt_abi=`prebuilt_flag with-abi`
+	 prebuilt_abi=`configured_with with-abi`
 	 AS_IF([test "x$with_arch" = x],
-		[default_to with_arch "`prebuilt_flag with-arch`"
+		[default_to with_arch "`configured_with with-arch`"
 		 default_to with_abi "$prebuilt_abi"])
-	 default_to with_tune "`prebuilt_flag with-tune`"
-	 default_to with_isa_spec "`prebuilt_flag with-isa-spec`"
-	 default_to with_cmodel "`echo "$prebuilt_flags" |
+	 default_to with_tune "`configured_with with-tune`"
+	 default_to with_isa_spec "`configured_with with-isa-spec`"
+	 default_to with_cmodel "`echo "$gcc_settings" |
 	   sed -n 's/^Configured with:.*:-mcmodel=\([[a-z]]*\)}.*/\1/p'`"
 	 AS_IF([test "x$enable_multilib$with_multilib_generator" = x],
-		[default_to with_multilib_generator "`prebuilt_flag with-multilib-generator`"
-		 AS_CASE([$with_multilib_generator/$prebuilt_flags],
+		[default_to with_multilib_generator "`configured_with with-multilib-generator`"
+		 AS_CASE([$with_multilib_generator/$gcc_settings],
 			[/*--enable-multilib*], [enable_multilib=yes])])
-	 AS_CASE([$prebuilt_flags],
+	 AS_CASE([$gcc_settings],
 		[*--enable-default-pie*], [default_to enable_default_pie yes])
 	 AC_MSG_NOTICE([building $components over $prebuilt_toolchain (arch: ${with_arch-default}, abi: ${with_abi-default})])])
 AC_SUBST(prebuilt_toolchain)
 AC_SUBST(components)
+AC_SUBST(native_as)
+AC_SUBST(native_ld)
+
+AC_ARG_ENABLE(bootstrap,
+	[AS_HELP_STRING([--enable-bootstrap],
+		[with --enable-native, build GCC with itself @<:@--disable-bootstrap@:>@])])
+AS_IF([test "x$enable_bootstrap" = xyes],
+	[AS_IF([test "x$enable_native" != xyes],
+		[AC_MSG_ERROR([--enable-bootstrap needs --enable-native])])
+	 AC_SUBST(enable_bootstrap, --enable-bootstrap)],
+	[AC_SUBST(enable_bootstrap, --disable-bootstrap)])
 
 AC_ARG_ENABLE(debug_info,
 	[AS_HELP_STRING([--enable-debug-info],
@@ -413,6 +471,9 @@ AC_ARG_WITH(cmodel,
 AS_IF([test "x$with_cmodel" != xno],
 	[cmodel=-mcmodel=$with_cmodel
   gcc_with_specs="--with-specs='%{!mcmodel*:-mcmodel=$with_cmodel}'"],
+	[test "x$enable_native" = xyes],
+	[cmodel=
+  gcc_with_specs=],
 	[cmodel=-mcmodel=medlow
   gcc_with_specs="--with-specs='%{!mcmodel*:-mcmodel=medlow}'"])
 AC_SUBST(cmodel)

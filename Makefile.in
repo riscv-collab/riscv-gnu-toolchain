@@ -482,7 +482,7 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	WITH_ABI WITH_ARCH WITH_TUNE WITH_ISA_SPEC WITH_GUILE WITH_SYSTEM_ZLIB \
 	MULTILIB_FLAGS CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET \
 	BINUTILS_SRCDIR BINUTILS_TARGET_FLAGS BINUTILS_NATIVE_FLAGS \
-	GDB_SRCDIR GDB_TARGET_FLAGS \
+	GDB_SRCDIR GDB_TARGET_FLAGS GDB_NATIVE_FLAGS \
 	GCC_SRCDIR gccsrcdir GCCPKGVER NEED_GCC_EXTERNAL_LIBRARIES \
 	ENABLED_LANGUAGES ENABLE_DEFAULT_PIE ENABLE_LIBSANITIZER \
 	GCC_CHECKING_FLAGS GCC_MULTILIB_FLAGS GCC_WITH_SPECS \
@@ -501,6 +501,7 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	BUILD_CC BUILD_CXX CMAKE MESON NINJA PYTHON3 \
 	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP \
 	HOST_TOOLCHAIN WITH_HOST_LIBS HOST_LIBS_DIR FETCHER \
+	NATIVE_AS NATIVE_LD ENABLE_BOOTSTRAP \
 	PREBUILT_TOOLCHAIN COMPONENTS COPIED_STEPS TARGET_TUPLE
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
@@ -532,8 +533,42 @@ check-host-binaries:
 	$(CHECK_HOST_BINARIES)
 
 ifeq ($(WITH_HOST_LIBS),static)
-$(GCC_LIBCS) build-sim:
+$(GCC_LIBCS) $(filter native,@default_target@) build-sim:
 	$(CHECK_HOST_BINARIES) --newer stamps/check-write-permission
+endif
+
+# --enable-native: tools that run here and make programs for this machine. All
+# that is not in COMPONENTS comes from the system.
+NATIVE_AS := @native_as@
+NATIVE_LD := @native_ld@
+ENABLE_BOOTSTRAP := @enable_bootstrap@
+
+.PHONY: native
+ifeq (@default_target@,native)
+native: $(COMPONENTS:%=stamps/build-%-native)
+
+stamps/build-binutils-native: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT)
+stamps/build-gcc-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) \
+	$(if $(filter binutils,$(COMPONENTS)),stamps/build-binutils-native)
+stamps/build-gdb-native: $(GDB_SRCDIR) $(GDB_SRC_GIT)
+$(COMPONENTS:%=stamps/build-%-native): $(PREPARATION_STAMP)
+	+$(BUILD_STEP)
+
+NATIVE_CHECKS := $(COMPONENTS:%=check-%-native)
+.PHONY: check-native $(NATIVE_CHECKS)
+check-native: $(filter $(REGRESSION_TEST_LIST:%=check-%-native),$(NATIVE_CHECKS))
+$(NATIVE_CHECKS): %: stamps/%
+$(NATIVE_CHECKS:%=stamps/%): stamps/check-%-native: stamps/build-%-native \
+		stamps/build-dejagnu
+	$(MAKE) -C build-$*-native $(NATIVE_CHECK_$*) \
+		$(if $(RUNTESTFLAGS),"RUNTESTFLAGS=$(RUNTESTFLAGS)")
+	date > $@
+NATIVE_CHECK_binutils := -k check-binutils check-gas check-ld
+NATIVE_CHECK_gcc := check-gcc
+NATIVE_CHECK_gdb := -k check-gdb
+else
+native:
+	@echo "Configure with --enable-native first" >&2; exit 1
 endif
 
 # Picolibc shares the bare-metal ELF target tuple with newlib, so its
