@@ -158,6 +158,7 @@ use its C library and run its programs directly, without a simulator:
 - `--enable-bootstrap` builds GCC with itself.
 - `make check-gcc`, `make check-binutils` and `make check-gdb` run the tests of
   what was built. There is no known-failure list for them yet.
+  `make check-smoke` tries the installed GCC with a few small programs.
 
 ### Multilib
 

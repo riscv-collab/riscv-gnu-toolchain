@@ -3,6 +3,8 @@
 
 Build a few small programs with each multilib of the compiler and run them:
 static and dynamic for Linux, with the normal and the nano library for newlib.
+A native compiler uses the C library of the system, which may not have a static
+version, so there only the libraries of GCC are linked statically.
 The programs stay in the output directory.
 
 Usage: smoke.py --libc=newlib --cc=riscv64-unknown-elf-gcc \\
@@ -28,6 +30,8 @@ LINUX_MODES = {"dynamic": [], "static": ["-static"]}
 MODES = {
     "newlib": {"normal": [], "nano": ["--specs=nano.specs"]},
     "linux": LINUX_MODES,
+    "native": {"dynamic": [],
+               "static-gcc": ["-static-libgcc", "-static-libstdc++"]},
     "musl": LINUX_MODES,
     "uclibc": LINUX_MODES,
     # The default memory layout is too small for a C++ program.
@@ -122,7 +126,7 @@ def find_cases(args):
     """Return the arguments of check() for each program to try."""
     cxx = args.cc[:-len("gcc")] + "g++"
     sources = [(args.cc, "c.c", ["-lm"]), (cxx, "cxx.cc", [])]
-    if MODES[args.libc] is LINUX_MODES:
+    if "dynamic" in MODES[args.libc]:
         sources.append((args.cc, "thread.c", ["-pthread"]))
 
     cases = []
