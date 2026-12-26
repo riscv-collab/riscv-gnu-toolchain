@@ -3,7 +3,7 @@
 from functools import partial
 
 from host_libs import HOST_LIB_STEPS
-from host_tools import host_env, native_env
+from host_tools import host_env, native_env, static_libs
 from libc_steps import GLIBC_PREFIX, LIBC_STEPS, glibc
 from libcs import LIBCS
 from runner import join_flags
@@ -75,16 +75,27 @@ def binutils_native(run, config):
     run.make_install(config.INSTALL_TARGET)
 
 
+# With --with-host-libs=static, the programs must not use what they find on the
+# host. pkg-config only finds the static libraries; these are found without it.
+NO_GDB_LIBS = ["--without-" + name for name in [
+    "python", "guile", "babeltrace", "intel-pt", "lzma", "xxhash"]]
+NO_QEMU_LIBS = ["--disable-" + name for name in [
+    "auth-pam", "brlapi", "bzip2", "cap-ng", "gcrypt", "linux-aio", "lzfse",
+    "lzo", "mpath", "numa", "rbd", "rdma", "sdl", "snappy", "vde", "xen"]]
+NO_SPIKE_LIBS = ["--without-boost", "--without-boost-asio",
+                 "--without-boost-regex", "ac_cv_lib_boost_system_main=no",
+                 "ac_cv_lib_boost_regex_main=no"]
+
+
 def gdb(run, config, libc):
     run.new_dir()
     run.configure(config.GDB_SRCDIR, [
         *target_flags(config, libc),
         libc.linux and config.MULTILIB_FLAGS,
+        *(NO_GDB_LIBS if static_libs(config) else []),
         config.WITH_GUILE,
         "--disable-werror",
         libc.linux and "--disable-nls",
-        # Python would be the one of the build tools.
-        config.HOST_TOOLCHAIN and "--without-python",
         config.GDB_TARGET_FLAGS,
         "--enable-gdb",
         "--disable-gas",
@@ -301,7 +312,7 @@ def cmake_tools(config):
 
 def cmake_library_paths(config):
     """Stop CMake from finding the libraries of the host."""
-    if not config.HOST_TOOLCHAIN:
+    if not static_libs(config):
         return []
     return ["-DCMAKE_FIND_ROOT_PATH=" + config.HOST_LIBS_DIR] + [
         "-DCMAKE_FIND_ROOT_PATH_MODE_%s=ONLY" % kind
@@ -387,6 +398,7 @@ def qemu(run, config):
         # For the headers of its old glibc.
         config.HOST_TOOLCHAIN and '--extra-cflags="-isystem '
         '%s/scripts/host-toolchain/qemu-include"' % config.srcdir,
+        *(NO_QEMU_LIBS if static_libs(config) else []),
         config.QEMU_EXTRA_CONFIGURE_FLAGS,
         "--python=" + config.PYTHON3,
         "--ninja=" + config.NINJA,
@@ -398,9 +410,15 @@ def qemu(run, config):
 
 def spike(run, config):
     run.new_dir()
-    run.configure(config.SPIKE_SRCDIR, ["--prefix=" + config.INSTALL_DIR],
-                  env=host_env(config))
-    run.make_install("install")
+    run.configure(config.SPIKE_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        *(NO_SPIKE_LIBS if static_libs(config) else []),
+    ], env=host_env(config))
+    # Look for the extension libraries next to spike, also after a move.
+    link = [r"'LINK=$(LD) -L. $(all-link-flags)"
+            r" -Wl,-rpath,\$$$$ORIGIN/../lib'"] if static_libs(config) else []
+    run.make(*link)
+    run.make(*link, "install")
     install_extensions(run, config, "spike", config.SPIKE_SRCDIR)
 
 

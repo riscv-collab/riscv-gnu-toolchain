@@ -1,6 +1,7 @@
 """Tests for how scripts/build-steps runs a step.  The commands of each step are
 covered by test/golden."""
 
+import hashlib
 import os
 import signal
 import subprocess
@@ -14,7 +15,8 @@ BUILD = Path(__file__).resolve().parents[2] / "scripts" / "build-steps"
 sys.path.insert(0, str(BUILD))
 
 from config import Config, ConfigError  # noqa: E402
-from runner import make_options  # noqa: E402
+from host_libs import GNU, GNU_MIRROR, fetch  # noqa: E402
+from runner import Runner, StepError, make_options  # noqa: E402
 
 # A makefile that runs one step, given as Python code, the way Makefile.in does.
 MAKEFILE = """
@@ -117,6 +119,40 @@ class StepTest(unittest.TestCase):
         self.assertFalse(self.stamp.exists())
         with self.assertRaises(ProcessLookupError):
             os.kill(int(pid.read_text()), 0)
+
+
+class FetchTest(unittest.TestCase):
+    def fetch(self, script, data=b"good"):
+        with tempfile.TemporaryDirectory() as tmp:
+            fetcher = Path(tmp, "fetch")
+            fetcher.write_text("#!/bin/sh\necho $1 >> %s/log\n%s\n"
+                               % (tmp, script))
+            fetcher.chmod(0o755)
+            config = Config({"RGT_builddir": tmp,
+                             "RGT_FETCHER": str(fetcher)})
+            run = Runner("x", "make", {"MAKEFLAGS": "s"})
+            try:
+                path = fetch(run, config, GNU + "/x.tar",
+                             hashlib.sha256(data).hexdigest())
+                self.assertEqual(path.read_bytes(), data)
+            finally:
+                self.log = Path(tmp, "log").read_text().split()
+
+    def test_first_try(self):
+        self.fetch("printf good")
+        self.assertEqual(self.log, [GNU_MIRROR + "/x.tar"])
+
+    def test_other_server(self):
+        for bad in ["exit 56", "printf bad"]:
+            self.fetch("case $1 in *kernel*) %s;; *) printf good;; esac"
+                       % bad)
+            self.assertEqual(self.log, [GNU_MIRROR + "/x.tar",
+                                        GNU + "/x.tar"])
+
+    def test_wrong_file(self):
+        with self.assertRaises(StepError):
+            self.fetch("printf bad")
+        self.assertEqual(len(self.log), 3)
 
 
 class ConfigTest(unittest.TestCase):

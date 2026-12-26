@@ -35,7 +35,8 @@ echo "Configured with: /x/configure --with-arch=rv64imac --with-abi=lp64 \
 --enable-default-pie --disable-multilib" >&2
 """
 
-# name -> (configure options, make goals)
+# name -> (configure options, make goals). The default here is
+# --with-host-libs=system, because the static ones need a download.
 CONFIGS = {
     "newlib": ([], ["all", *CHECK, "check-gcc-newlib-nano",
                     "check-smoke"]),
@@ -69,6 +70,8 @@ CONFIGS = {
     "musl-llvm": (["--enable-musl", "--enable-llvm"], ["all"]),
     "uclibc": (["--enable-uclibc"], ["all", "check-smoke"]),
     "picolibc": (["--enable-picolibc"], ["all", "check-smoke"]),
+    "newlib-static-host-libs": (
+        ["--with-host-libs=static", "--enable-llvm"], ["all", "build-sim"]),
     "newlib-prebuilt": ([PREBUILT, "--with-components=gcc"],
                         ["all", "check-gcc"]),
     "linux-prebuilt": (["--enable-linux", PREBUILT,
@@ -83,6 +86,9 @@ SOURCES = ["gcc", "binutils", "newlib", "picolibc", "glibc", "musl", "uclibc",
 # Make variables passed to every build, to keep the log independent of -j and
 # to log the smoke test instead of running it.
 MAKE_VARS = ["LLVM_PARALLEL_JOBS=4", "SMOKE=smoke.py"]
+HOST_LIBS = ["gmp", "zlib", "libffi", "pcre2", "mpfr", "mpc", "isl", "zstd",
+             "expat", "ncurses", "dtc", "glib", "libslirp"]
+
 
 # Environment that the build sets for a step, logged when not empty.
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
@@ -197,6 +203,12 @@ def setup(work, tuples):
                  f"lib/gcc/{tuples}/1/old", "lib/clang/1/old", "copied"]:
         write(prebuilt / name, "")
 
+    # The build must not download the host libraries.
+    for name in ["check-write-permission", *(
+            f"build-host-lib-{lib}" for lib in HOST_LIBS)]:
+        write(work / "build/stamps" / name, "")
+    write(work / "tools/pkg-config", tool, executable=True)
+
     # Files that the build copies from its own install and build trees.
     prefix = work / "prefix"
     for lib in ["libc.a", "libm.a", "libg.a", "libgloss.a", "crt0.o"]:
@@ -285,7 +297,7 @@ def record(name):
         srcs.append(f"--with-linux-headers-src={work}/src/linux-headers/include")
         make = shutil.which("gmake") or "make"
         for cmd in ([ROOT / "configure", f"--prefix={work}/prefix", *srcs,
-                     *options],
+                     "--with-host-libs=system", *options],
                     [make, *MAKE_VARS, *goals]):
             run = subprocess.run(cmd, cwd=build, env=env, text=True,
                                  stdout=subprocess.PIPE,

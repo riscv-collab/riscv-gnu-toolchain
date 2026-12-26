@@ -22,7 +22,7 @@ AS_CASE([$with_host_toolchain],
 	 AC_MSG_NOTICE([installing the host toolchain in $host_toolchain_dir])
 	 "$srcdir/scripts/host-toolchain/setup.sh" "$host_toolchain_dir" "$host_libs_dir" ||
 	   AC_MSG_ERROR([could not install the host toolchain])
-	 host_toolchain_path=$host_toolchain_dir/bin:$host_toolchain_dir/.pixi/envs/tools/bin
+	 host_toolchain_path=$host_toolchain_dir/pkg-config:$host_toolchain_dir/bin:$host_toolchain_dir/.pixi/envs/tools/bin
 	 PATH=$host_toolchain_path:$PATH
 	 export PATH
 	 dnl Settings for another compiler do not fit this one.
@@ -88,8 +88,6 @@ AC_CHECK_LIB(mpfr, mpfr_init, ,
 	[need_gcc_external_libraries="yes"])
 AC_CHECK_LIB(mpc, mpc_init2, ,
 	[need_gcc_external_libraries="yes"])
-# The build has its own copies for this host toolchain.
-AS_IF([test "x$host_toolchain" != x], [need_gcc_external_libraries="no"])
 AS_IF([test x"$need_gcc_external_libraries" != xno],
 	[AC_SUBST(NEED_GCC_EXTERNAL_LIBRARIES,true)],
 	[AC_SUBST(NEED_GCC_EXTERNAL_LIBRARIES,false)])
@@ -460,6 +458,39 @@ m4_foreach([tool], [[CC, gcc], [CXX, g++], [AR, ar], [NM, nm], [RANLIB, ranlib],
 	[HOST_[]m4_car(tool)=`command -v ${host_tool_prefix}m4_unquote(m4_cdr(tool))`])
 AC_SUBST(HOST_[]m4_car(tool))
 ])
+
+AC_ARG_WITH(host-libs,
+	[AS_HELP_STRING([--with-host-libs=static],
+		[Build the libraries that the host programs use, such as GMP,
+		 and link them statically, or use those of the host with
+		 --with-host-libs=system. @<:@static on Linux@:>@])])
+
+AS_CASE([$with_host_libs],
+	[system],
+	[AS_IF([test "x$host_toolchain" != x],
+		[AC_MSG_ERROR([--with-host-toolchain needs --with-host-libs=static])])],
+	[static | ""],
+	[dnl These bring their own host compiler or libraries.
+	 AS_IF([test "x$with_host" != xdefault || test "x$enable_host_gcc" = xyes || test "x$enable_host_static_libs" = xyes || test "`uname -s`" != Linux],
+		[AS_IF([test "x$with_host_libs" = xstatic],
+			[AC_MSG_ERROR([--with-host-libs=static needs a Linux host, and does not work with --with-host, --enable-host-gcc or --enable-host-static-libs])])
+		 with_host_libs=system],
+		[with_host_libs=static])],
+	[AC_MSG_ERROR([unknown value for --with-host-libs: $with_host_libs])])
+
+host_pkg_config_dir=
+AS_IF([test "x$with_host_libs" = xstatic],
+	[NEED_GCC_EXTERNAL_LIBRARIES=false
+	 AS_IF([test "x$host_toolchain" = x],
+		[host_tools_dir=`pwd`/host-tools
+		 host_pkg_config=`command -v pkg-config`
+		 "$srcdir/scripts/host-libs/wrap.sh" "$host_tools_dir" "$host_libs_dir" "$host_pkg_config" "$CC" "$CXX" ||
+		   AC_MSG_ERROR([could not set up the host libraries])
+		 HOST_CC=$host_tools_dir/bin/gcc
+		 HOST_CXX=$host_tools_dir/bin/g++
+		 host_pkg_config_dir=$host_tools_dir/pkg-config])])
+AC_SUBST(with_host_libs)
+AC_SUBST(host_pkg_config_dir)
 
 AC_ARG_WITH(system-zlib,
 	[AS_HELP_STRING([--without-system-zlib],

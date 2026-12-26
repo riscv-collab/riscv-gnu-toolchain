@@ -12,6 +12,11 @@ def for_build(config):
     return {"CC_FOR_BUILD": config.BUILD_CC, "CXX_FOR_BUILD": config.BUILD_CXX}
 
 
+def static_libs(config):
+    """Whether the host programs use the static libraries of host_libs.py."""
+    return config.WITH_HOST_LIBS == "static"
+
+
 def host_env(config):
     """For the configure script of a program that runs on the host.  These are
     not arguments, because GCC stores its arguments."""

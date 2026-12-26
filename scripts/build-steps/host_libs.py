@@ -1,5 +1,5 @@
-"""Build the libraries that the host programs use, as static libraries.  Only
-for --with-host-toolchain, which must not use the libraries of the host."""
+"""Build the libraries that the host programs use, as static libraries, for
+--with-host-libs=static."""
 
 import hashlib
 import platform
@@ -10,6 +10,7 @@ from host_tools import host_env
 from runner import StepError, join_flags
 
 GNU = "https://ftp.gnu.org/gnu"
+GNU_MIRROR = "https://mirrors.kernel.org/gnu"
 GITHUB = "https://github.com"
 
 # name -> (URL, SHA-256).  Makefile.in says which one needs which.
@@ -64,7 +65,7 @@ LIBRARIES = {
 }
 
 # GMP and others are not ready for C23.
-CFLAGS = 'CFLAGS="-O2 -fPIC -std=gnu17"'
+CFLAGS = 'CFLAGS="-O2 -fPIC -std=gnu11"'
 
 CONFIGURE_FLAGS = {
     "zlib": ["--static"],
@@ -97,17 +98,21 @@ MESON_FLAGS = {
 
 def fetch(run, config, url, sha256):
     """Download URL, if not done yet, and return the path of the file."""
-    path = Path(config.builddir, "host-toolchain", "downloads",
+    path = Path(config.builddir, "host-libs-downloads",
                 url.rsplit("/", 1)[1])
-    if path.exists() and not run.dry_run:
-        if file_hash(path) == sha256:
+    if path.exists() and not run.dry_run and file_hash(path) == sha256:
+        return path
+    run.sh("mkdir -p %s" % path.parent)
+    # A build has many downloads, so one that fails must not stop it.
+    for source in [url.replace(GNU, GNU_MIRROR), url, url]:
+        try:
+            run.sh("%s %s > %s" % (config.FETCHER, source, path))
+        except StepError:
+            continue
+        if run.dry_run or file_hash(path) == sha256:
             return path
-    run.sh("mkdir -p %s && %s %s > %s" % (path.parent, config.FETCHER, url,
-                                          path))
-    if not run.dry_run and file_hash(path) != sha256:
-        print("%s: wrong SHA-256, from %s" % (path, url), flush=True)
-        raise StepError(1)
-    return path
+        print("%s: wrong SHA-256, from %s" % (path, source), flush=True)
+    raise StepError(1)
 
 
 def file_hash(path):

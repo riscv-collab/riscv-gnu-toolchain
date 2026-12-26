@@ -96,13 +96,24 @@ your system. It only needs `pixi`, `make`, `git`, `curl` and a shell:
     ./configure --prefix=/opt/riscv --with-host-toolchain=pixi
     make
 
-The host libraries, such as GMP, are built from source and linked statically,
-so the toolchain also runs on other systems with glibc 2.17 or later, such as
-CentOS 7. `make check-host-binaries` checks this for the installed programs.
+The toolchain then also runs on other systems with glibc 2.17 or later, such as
+CentOS 7. The versions are in `scripts/host-toolchain/pixi.lock`, and everything is
+installed in the build directory.
 
-- GDB is built without Python.
-- The versions are in `scripts/host-toolchain/pixi.lock`, and everything is
-  installed in the build directory.
+### Host libraries
+
+On Linux, the build downloads and builds the libraries that the programs of the
+toolchain use, such as GMP and zlib, and links them statically, together with
+`libstdc++`. The programs then only need glibc. The build checks this at its
+end for what it installed, and `make check-host-binaries` checks everything in
+the prefix.
+
+- GDB is built without Python, because that needs a shared library. To add it,
+  use `make GDB_TARGET_FLAGS_EXTRA=--with-python=python3
+  CHECK_HOST_BINARIES_FLAGS="--allow 'libpython3*'"`.
+- `--with-host-libs=system` uses the libraries of the host instead. This is the
+  default on other systems, and with `--with-host`, `--enable-host-gcc` or
+  `--enable-host-static-libs`.
 
 ### Building only some components
 
