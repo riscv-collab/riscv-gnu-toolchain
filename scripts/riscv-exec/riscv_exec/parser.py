@@ -1,6 +1,7 @@
 """Parse the options in front of the program."""
 
 import argparse
+import sys
 
 from .backends import NAMES
 from .errors import EXIT_FAILURE
@@ -24,6 +25,12 @@ option, 126 if the program cannot run and 127 if a file is not found."""
 class _Parser(argparse.ArgumentParser):
     def error(self, message):
         self.exit(EXIT_FAILURE, "riscv-exec: %s\n" % message)
+
+    def _parse_optional(self, arg_string):
+        # Before Python 3.8, allow_abbrev=False also turns off -Wq,ARG.
+        if sys.version_info < (3, 8) and arg_string[:2] == "-W" != arg_string:
+            return self._option_string_actions["-W"], "-W", arg_string[2:]
+        return super()._parse_optional(arg_string)
 
 
 def _wrapper_option(text):
