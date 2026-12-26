@@ -505,6 +505,8 @@ $(srcdir)/%/.git:
 
 #
 # Steps that scripts/build-steps runs. The rules here only say what a step needs.
+# The source directories come after a "|": they must exist, but a new date, such
+# as after a git checkout, does not run the step again.
 #
 
 WITH_GUILE := @with_guile@
@@ -586,10 +588,11 @@ ENABLE_BOOTSTRAP := @enable_bootstrap@
 ifeq (@default_target@,native)
 native: $(COMPONENTS:%=stamps/build-%-native)
 
-stamps/build-binutils-native: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT)
-stamps/build-gcc-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) \
-	$(if $(filter binutils,$(COMPONENTS)),stamps/build-binutils-native)
-stamps/build-gdb-native: $(GDB_SRCDIR) $(GDB_SRC_GIT)
+stamps/build-binutils-native: | $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT)
+stamps/build-gcc-native: \
+		$(if $(filter binutils,$(COMPONENTS)),stamps/build-binutils-native) \
+		| $(GCC_SRCDIR) $(GCC_SRC_GIT)
+stamps/build-gdb-native: | $(GDB_SRCDIR) $(GDB_SRC_GIT)
 $(COMPONENTS:%=stamps/build-%-native): $(PREPARATION_STAMP)
 	+$(BUILD_STEP)
 
@@ -627,49 +630,50 @@ stamps/build-gdb-picolibc: stamps/build-gdb-newlib
 	mkdir -p $(dir $@) && touch $@
 
 $(addprefix stamps/build-binutils-,newlib linux musl uclibc linux-native): \
-		$(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION_STAMP)
+		$(PREPARATION_STAMP) | $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/build-binutils-linux-native: stamps/build-gcc-linux-stage2
 
 $(addprefix stamps/build-gdb-,newlib linux musl uclibc): \
-		$(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
+		$(PREPARATION_STAMP) | $(GDB_SRCDIR) $(GDB_SRC_GIT)
 	+$(BUILD_STEP)
 
 # GCC is built twice: stage 1 builds the C library, and stage 2 is the final
 # compiler, built with that library.
 $(GCC_LIBCS:%=stamps/build-gcc-%-stage1): stamps/build-gcc-%-stage1: \
-		$(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-%
+		stamps/build-binutils-% | $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
 
 $(patsubst %,stamps/build-gcc-%-stage1,linux musl uclibc): \
 		stamps/build-linux-headers
 
 stamps/build-newlib stamps/build-newlib-nano: \
-		$(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT) stamps/build-gcc-newlib-stage1
+		stamps/build-gcc-newlib-stage1 \
+		| $(NEWLIB_SRCDIR) $(NEWLIB_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/merge-newlib-nano: stamps/build-newlib-nano stamps/build-newlib
 	+$(BUILD_STEP)
 
-stamps/build-picolibc: $(PICOLIBC_SRCDIR) $(PICOLIBC_SRC_GIT) \
-		stamps/build-gcc-picolibc-stage1
+stamps/build-picolibc: stamps/build-gcc-picolibc-stage1 \
+		| $(PICOLIBC_SRCDIR) $(PICOLIBC_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/build-glibc-linux-headers \
 $(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES)): \
-		$(GLIBC_SRCDIR) $(GLIBC_SRC_GIT) stamps/build-gcc-linux-stage1
+		stamps/build-gcc-linux-stage1 | $(GLIBC_SRCDIR) $(GLIBC_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/build-musl-linux stamps/build-musl-linux-headers: \
-		$(MUSL_SRCDIR) $(MUSL_SRC_GIT) stamps/build-gcc-musl-stage1
+		stamps/build-gcc-musl-stage1 | $(MUSL_SRCDIR) $(MUSL_SRC_GIT)
 	+$(BUILD_STEP)
 
-stamps/build-uclibc-linux: $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT) \
-		stamps/build-gcc-uclibc-stage1
+stamps/build-uclibc-linux: stamps/build-gcc-uclibc-stage1 \
+		| $(UCLIBC_SRCDIR) $(UCLIBC_SRC_GIT)
 	+$(BUILD_STEP)
 
-$(GCC_LIBCS:%=stamps/build-gcc-%-stage2): $(GCC_SRCDIR) $(GCC_SRC_GIT)
+$(GCC_LIBCS:%=stamps/build-gcc-%-stage2): | $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/build-gcc-newlib-stage2: stamps/build-newlib stamps/merge-newlib-nano
@@ -680,32 +684,34 @@ stamps/build-gcc-musl-stage2: stamps/build-musl-linux \
 		stamps/build-musl-linux-headers
 stamps/build-gcc-uclibc-stage2: stamps/build-uclibc-linux
 
-stamps/build-gcc-linux-native: $(GCC_SRCDIR) $(GCC_SRC_GIT) \
-		stamps/build-gcc-linux-stage2 stamps/build-binutils-linux-native
+stamps/build-gcc-linux-native: \
+		stamps/build-gcc-linux-stage2 stamps/build-binutils-linux-native \
+		| $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
 
-stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
+stamps/install-host-gcc: | $(GCC_SRCDIR) $(GCC_SRC_GIT)
 	+$(BUILD_STEP)
 
 # LLVM uses the C library, libgcc and the binutils that are built with GCC.
 LLVM_LIBCS := newlib linux musl
 $(LLVM_LIBCS:%=stamps/build-llvm-%): stamps/build-llvm-%: \
-		$(LLVM_SRCDIR) $(LLVM_SRC_GIT) \
-		$(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) stamps/build-gcc-%-stage2
+		stamps/build-gcc-%-stage2 \
+		| $(LLVM_SRCDIR) $(LLVM_SRC_GIT) $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT)
 	+$(BUILD_STEP)
 
 stamps/build-qemu: $(QEMU_HOST_LIBS:%=stamps/build-host-lib-%)
-stamps/build-qemu: $(QEMU_SRCDIR) $(QEMU_SRC_GIT) $(PREPARATION_STAMP)
+stamps/build-qemu: $(PREPARATION_STAMP) | $(QEMU_SRCDIR) $(QEMU_SRC_GIT)
 	+$(BUILD_STEP)
 
-stamps/build-spike: $(SPIKE_SRCDIR) $(SPIKE_SRC_GIT) $(PREPARATION_STAMP)
+stamps/build-spike: $(PREPARATION_STAMP) | $(SPIKE_SRCDIR) $(SPIKE_SRC_GIT)
 	+$(BUILD_STEP)
 
-stamps/build-pk32 stamps/build-pk64: $(PK_SRCDIR) $(PK_SRC_GIT) \
-		stamps/build-gcc-newlib-stage2
+stamps/build-pk32 stamps/build-pk64: \
+		stamps/build-gcc-newlib-stage2 | $(PK_SRCDIR) $(PK_SRC_GIT)
 	+$(BUILD_STEP)
 
-stamps/build-dejagnu: $(DEJAGNU_SRCDIR) $(DEJAGNU_SRC_GIT) $(PREPARATION_STAMP)
+stamps/build-dejagnu: $(PREPARATION_STAMP) \
+		| $(DEJAGNU_SRCDIR) $(DEJAGNU_SRC_GIT)
 	+$(BUILD_STEP)
 
 # Build and run a few small programs with the installed toolchain.
