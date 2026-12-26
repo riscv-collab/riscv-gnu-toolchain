@@ -361,6 +361,10 @@ A QEMU that `make build-sim` did not install has no list of the extensions that
 it supports. The list for the version in this repository is used then, so an
 older one can fail to start.
 
+`make -s list-build-dirs` prints where each component is built, to find the
+results of its tests: one line for each, with the component, the C library and
+the directory.
+
 #### Smoke test
 
     make check-smoke
