@@ -157,7 +157,8 @@ use its C library and run its programs directly, without a simulator:
   GCC may not know all of its extensions: then use `--with-arch`.
 - `--enable-bootstrap` builds GCC with itself.
 - `make check-gcc`, `make check-binutils` and `make check-gdb` run the tests of
-  what was built. There is no known-failure list for them yet.
+  what was built. Use `make report-gcc` and so on to also list the failures
+  that are not known.
   `make check-smoke` tries the installed GCC with a few small programs.
 
 ### Multilib

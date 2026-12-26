@@ -1,6 +1,7 @@
 """Unit tests for configure and for what the Makefile tells other scripts."""
 
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -11,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[2]
 
 FAKE_GCC = """#!/bin/sh
 echo "Configured with: /x/configure --with-arch=rv64gc --with-abi=lp64d" >&2
+"""
+
+# The system GCC for --enable-native. It also makes programs for the real host.
+NATIVE_GCC = """#!/bin/sh
+case "$*" in
+  -dumpmachine) echo riscv64-linux-gnu ;;
+  -v) echo "Configured with: /x/configure --with-arch=rv64gcv_zicond \\
+--with-abi=lp64d %s" >&2 ;;
+  *) exec "%s" "$@" ;;
+esac
 """
 
 
@@ -92,6 +103,40 @@ class RebuildTest(ConfigureTest):
         self.assertIn("run all", out)
         self.assertIn("run install", out)
         self.assertEqual(stamp.stat().st_mtime, 1000)
+
+
+class NativeReportTest(ConfigureTest):
+    def report(self, option, test):
+        """Return the output of "make report-gcc" when only TEST failed."""
+        gcc = self.dir.parent / "gcc"
+        gcc.write_text(NATIVE_GCC % (option, shutil.which("gcc")))
+        gcc.chmod(0o755)
+        src = self.dir.parent / "src"
+        src.mkdir(exist_ok=True)
+        self.configure("--enable-native", "--with-components=gcc",
+                       "--with-gcc-src=%s" % src,
+                       "--with-dejagnu-src=%s" % src,
+                       "CC=%s" % gcc)
+        (self.dir / "stamps").mkdir(exist_ok=True)
+        self.run_in_dir("make", "-t", "stamps/check-gcc-native")
+        results = self.dir / "build-gcc-native/gcc/testsuite/gcc/gcc.sum"
+        results.parent.mkdir(parents=True, exist_ok=True)
+        results.write_text("Running target unix\nFAIL: gcc.target/riscv/%s "
+                           "-O2 (test for excess errors)\n" % test)
+        return subprocess.run(["make", "report-gcc"], cwd=str(self.dir),
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                              universal_newlines=True)
+
+    def test_known_failures_use_the_defaults_of_gcc(self):
+        for option, test, known in (
+                ("--enable-default-pie", "pr122147.c", True),
+                ("--disable-default-pie", "pr122147.c", False),
+                ("--disable-default-pie", "pr105314.c", True),
+                ("--enable-default-pie", "new.c", False)):
+            with self.subTest(option=option, test=test):
+                run = self.report(option, test)
+                self.assertIn("Summary of gcc testsuite", run.stdout)
+                self.assertEqual(run.returncode == 0, known, run.stdout)
 
 
 class ListBuildDirsTest(ConfigureTest):

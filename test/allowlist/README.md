@@ -33,6 +33,7 @@ A test can be in several sections. One that applies is enough.
 | `xlen`    | `32`, `64` |
 | `abi`     | such as `lp64d` |
 | `ext`     | an extension in `-march` |
+| `pie`     | `yes` if the compiler makes PIE by default, or `no` |
 
 All conditions of a section must hold. A comma means "or", and `!=` means "none
 of these":
@@ -48,6 +49,8 @@ of these":
 - Profiles such as `rva23u64` are expanded, and so is `g`. Other implied
   extensions are not: `[ext=zve64d]` does not apply to `rv64gcv`. Write
   `[ext=v,zve64d]` for both.
+- With `--enable-native`, `libc` is `glibc`, and the other values are the
+  defaults of the compiler.
 - `newlib` does not include `newlib-nano`.
 
 ## Notes
