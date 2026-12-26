@@ -46,6 +46,8 @@ case "$*" in
 esac
 """
 
+REBUILD = ["rebuild-binutils", "rebuild-gcc", "rebuild-libc"]
+
 # name -> (configure options, make goals). The default here is
 # --with-host-libs=system, because the static ones need a download.
 CONFIGS = {
@@ -92,6 +94,12 @@ CONFIGS = {
         ["--enable-linux", "--with-prebuilt-qemu=../testtools",
          "--with-prebuilt-dejagnu=../testtools"],
         ["all", "build-sim", "check-gcc", "check-binutils"]),
+    "linux-rebuild": (
+        ["--enable-linux", "--enable-llvm"],
+        ["all", "build-sim", *REBUILD, "rebuild-gdb", "rebuild-llvm",
+         "rebuild-qemu"]),
+    "newlib-rebuild": ([], ["all", *REBUILD]),
+    "picolibc-rebuild": (["--enable-picolibc"], ["all", *REBUILD]),
     "newlib-prebuilt": ([PREBUILT, "--with-components=gcc"],
                         ["all", "check-gcc"]),
     "linux-prebuilt": (["--enable-linux", PREBUILT,

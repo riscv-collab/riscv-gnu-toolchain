@@ -621,6 +621,24 @@ For example, upgrade gcc only, you can using following command:
 
     git submodule update --remote gcc
 
+#### Rebuild one component after a change
+
+`make` does not look for changes in the sources. To build a component again in
+its build directory and install it, use one of these:
+
+    make rebuild-binutils
+    make rebuild-gcc
+    make rebuild-libc
+    make rebuild-gdb
+    make rebuild-llvm
+    make rebuild-qemu
+
+Only the files that changed are compiled, and no other component is built. GCC
+does not compile its target libraries, such as libgcc, again because the
+compiler changed. After a change to the configure options, or to build
+everything that depends on a component, delete its stamp in `stamps/` and run
+`make`.
+
 #### How to Check Which Branch are Used for Specific submodule
 
 The branch info has recorded in `.gitmodules` file, which can set or update via

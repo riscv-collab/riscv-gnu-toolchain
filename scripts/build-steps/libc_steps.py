@@ -96,8 +96,8 @@ def picolibc(run, config):
     run.write("cross.txt", picolibc_cross_file(
         config.PICOLIBC_TUPLE, config.INSTALL_DIR,
         shlex.split(config.CFLAGS_FOR_TARGET)))
-    run.sh(join_flags("%s setup %s %s" % (config.MESON, run.name,
-                                          config.PICOLIBC_SRCDIR), [
+    run.setup(join_flags("%s setup %s %s" % (config.MESON, run.name,
+                                             config.PICOLIBC_SRCDIR), [
         "--cross-file %s/cross.txt" % run.name,
         "--buildtype=minsize",
         "--prefix=" + prefix,
