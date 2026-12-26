@@ -518,6 +518,44 @@ AC_ARG_WITH(target_cxxflags,
 	)
 AC_SUBST(target_cxxflags, $with_target_cxxflags)
 
+AC_ARG_WITH(prebuilt-qemu,
+	[AS_HELP_STRING([--with-prebuilt-qemu=DIR],
+		[Run the tests with DIR/bin/qemu-riscv64 and qemu-riscv32,
+		 instead of building QEMU])],
+	[],
+	[with_prebuilt_qemu=no])
+AC_ARG_WITH(prebuilt-dejagnu,
+	[AS_HELP_STRING([--with-prebuilt-dejagnu=DIR],
+		[Run the tests with DIR/bin/runtest, instead of building
+		 DejaGnu])],
+	[],
+	[with_prebuilt_dejagnu=no])
+
+prebuilt_qemu=
+AS_IF([test "x$with_prebuilt_qemu" != xno],
+	[prebuilt_qemu=`cd "$with_prebuilt_qemu/bin" 2>/dev/null && pwd -P`
+	 AS_IF([test ! -x "$prebuilt_qemu/qemu-riscv64" && test ! -x "$prebuilt_qemu/qemu-riscv32"],
+		[AC_MSG_ERROR([no bin/qemu-riscv64 or bin/qemu-riscv32 in $with_prebuilt_qemu])])
+	 AS_IF([test "x$enable_qemu_system" = xyes],
+		[AC_MSG_ERROR([--enable-qemu-system does not work with --with-prebuilt-qemu])])
+	 AS_CASE([" $components "],
+		[*" qemu "*], [AC_MSG_ERROR([--with-prebuilt-qemu does not work with qemu in --with-components])])])
+AC_SUBST(prebuilt_qemu)
+
+prebuilt_dejagnu=
+AS_IF([test "x$with_prebuilt_dejagnu" != xno],
+	[prebuilt_dejagnu=`cd "$with_prebuilt_dejagnu/bin" 2>/dev/null && pwd`
+	 AS_IF([test ! -x "$prebuilt_dejagnu/runtest"],
+		[AC_MSG_ERROR([no bin/runtest in $with_prebuilt_dejagnu])])
+	 dnl A directory with only runtest, because the other programs next to it,
+	 dnl such as those in /usr/bin, must not come first in PATH.
+	 rm -rf prebuilt-dejagnu
+	 mkdir prebuilt-dejagnu
+	 printf '#!/bin/sh\nexec "%s/runtest" "$@"\n' "$prebuilt_dejagnu" > prebuilt-dejagnu/runtest
+	 chmod +x prebuilt-dejagnu/runtest
+	 prebuilt_dejagnu=`pwd`/prebuilt-dejagnu])
+AC_SUBST(prebuilt_dejagnu)
+
 AC_CONFIG_FILES([Makefile])
 AC_CONFIG_FILES([scripts/wrapper/awk/awk], [chmod +x scripts/wrapper/awk/awk])
 AC_CONFIG_FILES([scripts/wrapper/sed/sed], [chmod +x scripts/wrapper/sed/sed])

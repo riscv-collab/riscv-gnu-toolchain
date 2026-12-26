@@ -350,6 +350,17 @@ only maintained for qemu.Other simulators might get extra failures.
 The `make check` and `make report` targets are wired only for the Newlib
 and Linux/glibc toolchains.
 
+The build makes its own QEMU and DejaGnu for this. To use others, such as those
+of another toolchain, give the directories that have `bin/qemu-riscv64` and
+`bin/runtest`:
+
+    ./configure --prefix=/opt/riscv --enable-linux \
+        --with-prebuilt-qemu=/opt/test-tools --with-prebuilt-dejagnu=/usr
+
+A QEMU that `make build-sim` did not install has no list of the extensions that
+it supports. The list for the version in this repository is used then, so an
+older one can fail to start.
+
 #### Smoke test
 
     make check-smoke

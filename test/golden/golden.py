@@ -87,6 +87,10 @@ CONFIGS = {
                    ["all"]),
     "newlib-static-host-libs": (
         ["--with-host-libs=static", "--enable-llvm"], ["all", "build-sim"]),
+    "linux-prebuilt-tests": (
+        ["--enable-linux", "--with-prebuilt-qemu=../testtools",
+         "--with-prebuilt-dejagnu=../testtools"],
+        ["all", "build-sim", "check-gcc", "check-binutils"]),
     "newlib-prebuilt": ([PREBUILT, "--with-components=gcc"],
                         ["all", "check-gcc"]),
     "linux-prebuilt": (["--enable-linux", PREBUILT,
@@ -109,7 +113,8 @@ HOST_LIBS = ["gmp", "zlib", "libffi", "pcre2", "mpfr", "mpc", "isl", "zstd",
 ENV_VARS = ["CC", "CXX", "CFLAGS", "CXXFLAGS", "ASFLAGS", "CC_FOR_TARGET",
             "AR", "NM", "RANLIB", "STRIP", "CC_FOR_BUILD", "CXX_FOR_BUILD",
             "BUILD_CC", "O", "ARCH", "PREFIX", "CROSS_COMPILE", "UCLIBC_EXTRA_CFLAGS",
-            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT", "PK_PATH"]
+            "UCLIBC_EXTRA_CPPFLAGS", "RISC_V_SYSROOT",
+            "RISCV_EXEC_SIMULATOR_DIR", "PK_PATH"]
 
 # One fake program for all tools. It acts by the name it is called with.
 FAKE_TOOL = r'''#!/bin/bash
@@ -130,7 +135,7 @@ case "$name" in
 $(file >>@LOG@,@ $(CURDIR))
 $(file >>@LOG@,make)
 $(foreach g,$(MAKECMDGOALS),$(file >>@LOG@,  $(g)))
-$(foreach v,RISC_V_SYSROOT PK_PATH,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
+$(foreach v,RISC_V_SYSROOT RISCV_EXEC_SIMULATOR_DIR PK_PATH,$(if $($(v)),$(file >>@LOG@,  env $(v)=$($(v)))))
 $(if $(value MAKEOVERRIDES),$(file >>@LOG@,  $(MAKEOVERRIDES)))
 .DEFAULT: ; @:
 all: ; @:
@@ -217,6 +222,9 @@ def setup(work, tuples):
     for name in ["bin/qemu-riscv64", "share/riscv-exec/qemu-extensions.txt",
                  f"lib/gcc/{tuples}/1/old", "lib/clang/1/old", "copied"]:
         write(prebuilt / name, "")
+
+    for name in ["qemu-riscv64", "runtest"]:
+        write(work / "testtools/bin" / name, tool, executable=True)
 
     # The build must not download the host libraries.
     for name in ["check-write-permission", *(
