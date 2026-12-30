@@ -1,7 +1,9 @@
 """Unit tests for configure and for what the Makefile tells other scripts."""
 
+import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -41,6 +43,23 @@ class PrebuiltDejagnuTest(ConfigureTest):
         self.assertEqual(
             self.run_in_dir("prebuilt-dejagnu/runtest", "--tool", "a b"),
             "<%s><--tool><a b>" % runtest.resolve())
+
+
+class SourceDateTest(ConfigureTest):
+    def test_new_date_does_not_build_again(self):
+        srcs = [self.dir.parent / name for name in ["binutils", "gcc", "glibc"]]
+        for src in srcs:
+            src.mkdir()
+        self.configure("--enable-linux", *["--with-%s-src=%s" % (src.name, src)
+                                           for src in srcs])
+        stamps = ["stamps/build-gcc-linux-stage%d" % n for n in (1, 2)]
+        (self.dir / "stamps").mkdir()
+        # Mark all steps as done, without running them.
+        self.run_in_dir("make", "-t", *stamps)
+        later = time.time() + 100
+        for src in srcs:
+            os.utime(str(src), (later, later))
+        self.run_in_dir("make", "-q", *stamps)
 
 
 class ListBuildDirsTest(ConfigureTest):
