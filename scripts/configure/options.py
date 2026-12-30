@@ -152,6 +152,10 @@ GROUPS = [
              "also build QEMU for the emulation of whole systems"),
     ]),
     ("Host", [
+        value("--with-host-toolchain", "NAME",
+              "get the host compiler and the build tools with pixi, not from "
+              "the host. The toolchain then runs on any Linux with glibc 2.17 "
+              "or later", choices=("pixi",), also=("no",)),
         value("--with-host", "TUPLE",
               "build tools that run on TUPLE, such as x86_64-w64-mingw32"),
         flag("--enable-host-gcc",

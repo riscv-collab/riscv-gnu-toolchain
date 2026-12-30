@@ -185,8 +185,47 @@ def source_settings(options, srcdir):
             yield name.upper() + "_SRCDIR", options.text(key, default)
 
 
-def host_settings(options, host):
+def install_host_toolchain(host, srcdir, libs_dir):
+    """Install the tools, and let the checks after this find them. Return the
+    directories for PATH."""
+    directory = os.path.join(host.env["PWD"], "host-toolchain")
+    host.say("installing the host toolchain in " + directory)
+    script = os.path.join(srcdir, "scripts/host-toolchain/setup.sh")
+    if host.call([script, directory, libs_dir]) != 0:
+        raise Error("could not install the host toolchain")
+    path = ":".join(os.path.join(directory, name)
+                    for name in ("bin", ".pixi/envs/tools/bin"))
+    host.env["PATH"] = path + ":" + host.env.get("PATH", os.defpath)
+    # Settings for another compiler do not fit this one.
+    for name in ("AR", "CC", "CFLAGS", "CPPFLAGS", "CXX", "CXXFLAGS",
+                 "LDFLAGS", "LIBS", "NM", "RANLIB", "STRIP"):
+        host.env.pop(name, None)
+    return path
+
+
+def find_fetcher(host):
+    """Return a command that writes the file of a URL to its output."""
+    for name, arguments in (("curl", "-L -o - --ftp-pasv --retry 10"),
+                            ("wget", "-O -"), ("ftp", "-o - -p")):
+        path = host.find(name.upper(), [name])
+        if path:
+            return path + " " + arguments
+    raise Error("curl, wget or ftp is needed")
+
+
+def host_settings(options, host, srcdir):
     """The tools of the host."""
+    toolchain = options.text("with_host_toolchain")
+    if toolchain and (options.is_on("enable_host_gcc")
+                      or options.is_on("enable_host_static_libs")
+                      or options.text("with_host")):
+        raise Error("--with-host-toolchain does not work with "
+                    "--enable-host-gcc, --enable-host-static-libs or "
+                    "--with-host")
+    libs_dir = os.path.join(host.env["PWD"], "install-host-libs")
+    toolchain_path = install_host_toolchain(host, srcdir, libs_dir) \
+        if toolchain else ""
+
     host.find_compiler()
     if not host.find("BASH", ["bash"]):
         raise Error("bash is needed")
@@ -194,11 +233,10 @@ def host_settings(options, host):
     sed = host.find("GSED", ["gsed", "sed"], is_gnu=True)
     if not awk or not sed:
         raise Error("GNU %s is needed" % ("sed" if awk else "awk"))
-    has_libraries = host.has_libraries([
+    # The build has its own copies for this host toolchain.
+    has_libraries = toolchain or host.has_libraries([
         ("gmp", "__gmpz_init"), ("mpfr", "mpfr_init"), ("mpc", "mpc_init2")])
-    if not any(host.find(name.upper(), [name])
-               for name in ("curl", "wget", "ftp")):
-        raise Error("curl, wget or ftp is needed")
+    fetcher = find_fetcher(host)
     tools = OrderedDict([("CC", host.env["CC"])])
     for name, names in HOST_TOOLS.items():
         tools[name] = host.tool(name, names)
@@ -217,12 +255,16 @@ def host_settings(options, host):
             for name in tools)
 
     return [
+        ("HOST_TOOLCHAIN", toolchain),
+        ("HOST_TOOLCHAIN_PATH", toolchain_path),
+        ("HOST_LIBS_DIR", libs_dir),
         ("BUILD_CC", tools["CC"]),
         ("BUILD_CXX", tools["CXX"]),
         *others,
         *(("HOST_" + name, path) for name, path in host_tools.items()),
         ("AWK", awk),
         ("SED", sed),
+        ("FETCHER", fetcher),
         # GCC has a script to download these, if any is missing.
         ("NEED_GCC_EXTERNAL_LIBRARIES", "false" if has_libraries else "true"),
         ("HOST_STATIC_LIB_FLAGS", static_libs),
@@ -241,5 +283,5 @@ def configure(options, host, srcdir):
     settings.update(target_settings(options, target))
     settings.update(source_settings(options, srcdir))
     # The last ones, since these checks take longer.
-    settings.update(host_settings(options, host))
+    settings.update(host_settings(options, host, srcdir))
     return settings

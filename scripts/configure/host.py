@@ -43,6 +43,13 @@ class Host:
             self.log.write("exit status %d\n" % status)
         return status, output
 
+    def call(self, command):
+        """Run a command that shows its output, and return its status."""
+        self.log.write("$ %s\n" % " ".join(map(shlex.quote, command)))
+        self.log.flush()
+        return subprocess.call(command, env=self.env,
+                               stdin=subprocess.DEVNULL)
+
     def flags(self, name):
         """Return the words of a variable such as CC or LDFLAGS."""
         return shlex.split(self.env.get(name, ""))
