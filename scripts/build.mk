@@ -49,6 +49,13 @@ unexport AR AS CC CFLAGS CPATH CPP CPPFLAGS CXX CXXFLAGS C_INCLUDE_PATH \
 	LIBS NM RANLIB STRIP
 endif
 
+ifeq ($(WITH_HOST_LIBS),static)
+unexport PKG_CONFIG PKG_CONFIG_PATH PKG_CONFIG_LIBDIR
+ifneq ($(HOST_PKG_CONFIG_DIR),)
+PATH := $(HOST_PKG_CONFIG_DIR):$(PATH)
+endif
+endif
+
 PATH := $(INSTALL_DIR)/bin:$(PATH)
 
 # Check to see if we need wrapper scripts for awk/sed (which point to
@@ -170,9 +177,9 @@ HOST_CC := $(builddir)/install-host-gcc/bin/gcc
 HOST_CXX := $(builddir)/install-host-gcc/bin/g++
 GCC_CHECKING_FLAGS := $(GCC_CHECKING_FLAGS) --enable-werror-always
 endif
-ifneq ($(HOST_TOOLCHAIN),)
-HOST_LIBS := zlib zstd gmp mpfr mpc isl expat ncurses libffi pcre2 glib dtc \
-	libslirp
+ifeq ($(WITH_HOST_LIBS),static)
+HOST_LIBS := zlib zstd gmp mpfr mpc isl expat ncurses
+QEMU_HOST_LIBS := libffi pcre2 glib dtc libslirp
 PREPARATION_STAMP += $(HOST_LIBS:%=stamps/build-host-lib-%)
 endif
 newlib: stamps/build-gcc-newlib-stage2
@@ -429,7 +436,7 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET \
 	BUILD_CC BUILD_CXX CMAKE MESON NINJA PYTHON3 \
 	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP \
-	HOST_TOOLCHAIN HOST_LIBS_DIR FETCHER \
+	HOST_TOOLCHAIN WITH_HOST_LIBS HOST_LIBS_DIR FETCHER \
 	PREBUILT_TOOLCHAIN COMPONENTS COPIED_STEPS TARGET_TUPLE
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
@@ -441,7 +448,8 @@ stamps/copy-prebuilt-toolchain: stamps/check-write-permission
 stamps/build-linux-headers: $(PREPARATION_STAMP)
 	+$(BUILD_STEP)
 
-$(HOST_LIBS:%=stamps/build-host-lib-%): stamps/check-write-permission
+$(patsubst %,stamps/build-host-lib-%,$(HOST_LIBS) $(QEMU_HOST_LIBS)): \
+		stamps/check-write-permission
 	+$(BUILD_STEP)
 
 stamps/build-host-lib-mpfr stamps/build-host-lib-isl: stamps/build-host-lib-gmp
@@ -450,10 +458,19 @@ stamps/build-host-lib-glib: \
 	$(addprefix stamps/build-host-lib-,zlib libffi pcre2)
 stamps/build-host-lib-libslirp: stamps/build-host-lib-glib
 
-# Check that the installed host programs run on old systems.
+# Check that the host programs only need the libraries of glibc. The build does
+# this at its end, for what it installed.
+CHECK_HOST_BINARIES = $(PYTHON3) $(srcdir)/scripts/check-host-binaries.py \
+	$(if $(HOST_TOOLCHAIN),--glibc 2.17) $(CHECK_HOST_BINARIES_FLAGS) \
+	$(INSTALL_DIR)
 .PHONY: check-host-binaries
 check-host-binaries:
-	$(PYTHON3) $(srcdir)/scripts/host-toolchain/check-binaries.py $(INSTALL_DIR)
+	$(CHECK_HOST_BINARIES)
+
+ifeq ($(WITH_HOST_LIBS),static)
+$(GCC_LIBCS) build-sim:
+	$(CHECK_HOST_BINARIES) --newer stamps/check-write-permission
+endif
 
 # Picolibc shares the bare-metal ELF target tuple with newlib, so its
 # binutils and gdb builds are identical. Reuse the newlib ones instead
@@ -532,6 +549,7 @@ $(LLVM_LIBCS:%=stamps/build-llvm-%): stamps/build-llvm-%: \
 		$(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) stamps/build-gcc-%-stage2
 	+$(BUILD_STEP)
 
+stamps/build-qemu: $(QEMU_HOST_LIBS:%=stamps/build-host-lib-%)
 stamps/build-qemu: $(QEMU_SRCDIR) $(QEMU_SRC_GIT) $(PREPARATION_STAMP)
 	+$(BUILD_STEP)
 

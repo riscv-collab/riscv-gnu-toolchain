@@ -1,5 +1,5 @@
-"""Build the libraries that the host programs use, as static libraries.  Only
-for --with-host-toolchain, which must not use the libraries of the host."""
+"""Build the libraries that the host programs use, as static libraries, for
+--with-host-libs=static."""
 
 import hashlib
 import platform
@@ -10,6 +10,7 @@ from host_tools import host_env
 from runner import StepError, join_flags
 
 GNU = "https://ftp.gnu.org/gnu"
+GNU_MIRROR = "https://mirrors.kernel.org/gnu"
 GITHUB = "https://github.com"
 
 # name -> (URL, SHA-256).  scripts/build.mk says which one needs which.
@@ -57,14 +58,15 @@ LIBRARIES = {
     "dtc": (
         "https://www.kernel.org/pub/software/utils/dtc/dtc-1.7.2.tar.xz",
         "92d8ca769805ae1f176204230438fe52808f4e1c7944053c9eec0e649b237539"),
+    # The release file: GitLab makes "archive" files on demand, and they change.
     "libslirp": (
-        "https://gitlab.freedesktop.org/slirp/libslirp/-/archive/"
-        "v4.9.0/libslirp-v4.9.0.tar.gz",
-        "e744a32767668fe80e3cb3bd75d10d501f981e98c26a1f318154a97e99cdac22"),
+        "https://gitlab.freedesktop.org/-/project/2767/uploads/"
+        "b663992b379b089759c20ef3ed5b76a2/libslirp-4.9.0.tar.xz",
+        "118ff504fd4e2311343228a53884bead302c294bcc957a83ef80e02faa34959c"),
 }
 
 # GMP and others are not ready for C23.
-CFLAGS = 'CFLAGS="-O2 -fPIC -std=gnu17"'
+CFLAGS = 'CFLAGS="-O2 -fPIC -std=gnu11"'
 
 CONFIGURE_FLAGS = {
     "zlib": ["--static"],
@@ -97,17 +99,21 @@ MESON_FLAGS = {
 
 def fetch(run, config, url, sha256):
     """Download URL, if not done yet, and return the path of the file."""
-    path = Path(config.builddir, "host-toolchain", "downloads",
+    path = Path(config.builddir, "host-libs-downloads",
                 url.rsplit("/", 1)[1])
-    if path.exists() and not run.dry_run:
-        if file_hash(path) == sha256:
+    if path.exists() and not run.dry_run and file_hash(path) == sha256:
+        return path
+    run.sh("mkdir -p %s" % path.parent)
+    # A build has many downloads, so one that fails must not stop it.
+    for source in [url.replace(GNU, GNU_MIRROR), url, url]:
+        try:
+            run.sh("%s %s > %s" % (config.FETCHER, source, path))
+        except StepError:
+            continue
+        if run.dry_run or file_hash(path) == sha256:
             return path
-    run.sh("mkdir -p %s && %s %s > %s" % (path.parent, config.FETCHER, url,
-                                          path))
-    if not run.dry_run and file_hash(path) != sha256:
-        print("%s: wrong SHA-256, from %s" % (path, url), flush=True)
-        raise StepError(1)
-    return path
+        print("%s: wrong SHA-256, from %s" % (path, source), flush=True)
+    raise StepError(1)
 
 
 def file_hash(path):

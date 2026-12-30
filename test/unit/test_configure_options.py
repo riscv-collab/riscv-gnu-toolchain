@@ -123,6 +123,7 @@ class RunTest(unittest.TestCase):
         """config.mk has the command that made it."""
         self.env["CC"] = "gcc -g"
         self.run_in_dir(str(ROOT / "configure"), "--prefix=/x",
+                        "--with-host-libs=system",
                         "--with-target-cflags=-DA='b c'")
         del self.env["CC"]
         makefile = self.dir / "config.mk"
@@ -130,13 +131,14 @@ class RunTest(unittest.TestCase):
         command = text.splitlines()[1]
         self.assertEqual(shlex.split(command), [
             "#", str(ROOT / "configure"), "--prefix=/x",
+            "--with-host-libs=system",
             "--with-target-cflags=-DA='b c'", "CC=gcc -g"])
         makefile.write_text("")
         self.run_in_dir("sh", "-c", command[2:])
         self.assertEqual(makefile.read_text(), text)
 
     def test_make_configures_again(self):
-        self.run_in_dir(str(ROOT / "configure"))
+        self.run_in_dir(str(ROOT / "configure"), "--with-host-libs=system")
         makefile = self.dir / "config.mk"
         os.utime(str(makefile), (1000, 1000))
         self.assertIn("config.mk", self.run_in_dir("make", "install"))
@@ -147,7 +149,7 @@ class RunTest(unittest.TestCase):
         """The path stays relative, for msys2."""
         os.symlink(str(ROOT), str(self.dir.parent / "src"))
         for command in [["../src/configure"], ["sh", "../src/configure"]]:
-            self.run_in_dir(*command)
+            self.run_in_dir(*command, "--with-host-libs=system")
             text = (self.dir / "config.mk").read_text()
             self.assertIn("\ntop_srcdir := ../src\n", text)
             self.assertIn("srcdir := %s\n" % (self.dir.parent / "src"), text)
@@ -155,6 +157,7 @@ class RunTest(unittest.TestCase):
     def test_special_characters(self):
         flags = "-DA='$B#c' -DD=\\\"e\\\""
         self.run_in_dir(str(ROOT / "configure"),
+                        "--with-host-libs=system",
                         "--with-target-cflags=" + flags)
         (self.dir / "show.mk").write_text(
             "include config.mk\n$(info $(TARGET_CFLAGS))\nall:;@:\n")

@@ -33,41 +33,12 @@ for file in "$gcc" "$specs" "$dir/.pixi/envs/tools/bin/pkg-config.bin"; do
   test -f "$file" || { echo "not found: $file" >&2; exit 1; }
 done
 
-rm -rf "$dir/bin" "$dir/lib"
-mkdir "$dir/bin" "$dir/lib"
-# Libtool drops -static-libstdc++ for shared libraries, and Flang uses
-# libquadmath. Let the linker find the static libraries first.
-for name in libstdc++.a libquadmath.a; do
-  file=$("$prefix"g++ -print-file-name=$name)
-  # Not every host has libquadmath.
-  if test -f "$file"; then ln -s "$file" "$dir/lib/"; fi
-done
-
-# wrap <name> <program> [<option>...]
-wrap() {
-  name=$1
-  shift
-  { echo '#!/bin/sh'
-    printf 'exec'
-    printf ' "%s"' "$@"
-    echo ' "$@"'
-  } > "$dir/bin/$name"
-  chmod +x "$dir/bin/$name"
-}
-
-for name in cc gcc c++ g++; do
-  case $name in
-    c++ | g++) program=${prefix}g++; static=-static-libstdc++ ;;
-    *) program=$gcc; static= ;;
-  esac
-  wrap $name "$program" "-specs=$specs" -static-libgcc $static \
-    -isystem "$libs/include" "-L$libs/lib" "-L$dir/lib"
-done
+# The pkg-config of conda is a script that adds the libraries of the build
+# tools, so call the real program.
+"$src/../host-libs/wrap.sh" "$dir" "$libs" \
+  "$dir/.pixi/envs/tools/bin/pkg-config.bin" \
+  "$gcc -specs=$specs" "${prefix}g++ -specs=$specs"
 for name in addr2line ar as ld nm objcopy objdump ranlib readelf size strings \
     strip; do
-  wrap $name "$prefix$name"
+  ln -s "$prefix$name" "$dir/bin/$name"
 done
-# The pkg-config of conda is a script that adds the libraries of the build
-# tools. Call the real program, and let it find only our libraries.
-wrap pkg-config env -u PKG_CONFIG_PATH "PKG_CONFIG_LIBDIR=$libs/lib/pkgconfig" \
-  "$dir/.pixi/envs/tools/bin/pkg-config.bin"

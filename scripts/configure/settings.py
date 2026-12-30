@@ -1,6 +1,7 @@
 """Turn the options into the settings of the build."""
 
 import os
+import platform
 import re
 import shutil
 from collections import OrderedDict
@@ -200,13 +201,43 @@ def install_host_toolchain(host, srcdir, libs_dir):
     if host.call([script, directory, libs_dir]) != 0:
         raise Error("could not install the host toolchain")
     path = ":".join(os.path.join(directory, name)
-                    for name in ("bin", ".pixi/envs/tools/bin"))
+                    for name in ("pkg-config", "bin", ".pixi/envs/tools/bin"))
     host.env["PATH"] = path + ":" + host.env.get("PATH", os.defpath)
     # Settings for another compiler do not fit this one.
     for name in ("AR", "CC", "CFLAGS", "CPPFLAGS", "CXX", "CXXFLAGS",
                  "LDFLAGS", "LIBS", "NM", "RANLIB", "STRIP"):
         host.env.pop(name, None)
     return path
+
+
+def choose_host_libs(options, toolchain):
+    """Return static or system."""
+    libs = options.get("with_host_libs")
+    if libs == "system" and toolchain:
+        raise Error("--with-host-toolchain needs --with-host-libs=static")
+    # These bring their own host compiler or libraries.
+    if platform.system() != "Linux" or options.text("with_host") or \
+            options.is_on("enable_host_gcc") or \
+            options.is_on("enable_host_static_libs"):
+        if libs == "static":
+            raise Error("--with-host-libs=static needs a Linux host, and does "
+                        "not work with --with-host, --enable-host-gcc or "
+                        "--enable-host-static-libs")
+        return "system"
+    return libs or "static"
+
+
+def wrap_compilers(host, srcdir, libs_dir, tools):
+    """Make compilers that find the libraries of the build first. Change them
+    in tools, and return the directory of their pkg-config."""
+    directory = os.path.join(host.env["PWD"], "host-tools")
+    script = os.path.join(srcdir, "scripts/host-libs/wrap.sh")
+    if host.call([script, directory, libs_dir, host.which("pkg-config"),
+                  tools["CC"], tools["CXX"]]) != 0:
+        raise Error("could not set up the host libraries")
+    tools["CC"] = os.path.join(directory, "bin/gcc")
+    tools["CXX"] = os.path.join(directory, "bin/g++")
+    return os.path.join(directory, "pkg-config")
 
 
 def find_fetcher(host):
@@ -228,6 +259,7 @@ def host_settings(options, host, srcdir):
         raise Error("--with-host-toolchain does not work with "
                     "--enable-host-gcc, --enable-host-static-libs or "
                     "--with-host")
+    libs = choose_host_libs(options, toolchain)
     libs_dir = os.path.join(host.env["PWD"], "install-host-libs")
     toolchain_path = install_host_toolchain(host, srcdir, libs_dir) \
         if toolchain else ""
@@ -239,8 +271,7 @@ def host_settings(options, host, srcdir):
     sed = host.find("GSED", ["gsed", "sed"], is_gnu=True)
     if not awk or not sed:
         raise Error("GNU %s is needed" % ("sed" if awk else "awk"))
-    # The build has its own copies for this host toolchain.
-    has_libraries = toolchain or host.has_libraries([
+    has_libraries = libs == "static" or host.has_libraries([
         ("gmp", "__gmpz_init"), ("mpfr", "mpfr_init"), ("mpc", "mpc_init2")])
     fetcher = find_fetcher(host)
     tools = OrderedDict([("CC", host.env["CC"])])
@@ -252,18 +283,23 @@ def host_settings(options, host, srcdir):
         if options.is_on("enable_host_static_libs") else ""
 
     # The same tools for the machine that runs the toolchain.
-    host_tools = tools
+    host_tools = OrderedDict(tools)
     prefix = options.text("with_host")
     if prefix:
         names = dict(HOST_TOOLS, CC=["gcc"])
         host_tools = OrderedDict(
             (name, host.which("%s-%s" % (prefix, names[name][0])))
             for name in tools)
+    pkg_config_dir = ""
+    if libs == "static" and not toolchain:
+        pkg_config_dir = wrap_compilers(host, srcdir, libs_dir, host_tools)
 
     return [
         ("HOST_TOOLCHAIN", toolchain),
         ("HOST_TOOLCHAIN_PATH", toolchain_path),
+        ("WITH_HOST_LIBS", libs),
         ("HOST_LIBS_DIR", libs_dir),
+        ("HOST_PKG_CONFIG_DIR", pkg_config_dir),
         ("BUILD_CC", tools["CC"]),
         ("BUILD_CXX", tools["CXX"]),
         *others,

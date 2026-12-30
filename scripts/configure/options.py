@@ -168,6 +168,10 @@ GROUPS = [
               "or later", choices=("pixi",), also=("no",)),
         value("--with-host", "TUPLE",
               "build tools that run on TUPLE, such as x86_64-w64-mingw32"),
+        value("--with-host-libs", "KIND",
+              "static builds the libraries that the host programs use, such "
+              "as GMP, and links them statically. system uses those of the "
+              "host [static on Linux]", choices=("static", "system")),
         flag("--enable-host-gcc",
              "build a GCC for the host first, and the toolchain with it"),
         flag("--enable-host-static-libs",
