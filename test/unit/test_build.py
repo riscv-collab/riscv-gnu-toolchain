@@ -1,20 +1,25 @@
 """Tests for how scripts/build-steps runs a step.  The commands of each step are
 covered by test/golden."""
 
+import contextlib
 import hashlib
+import io
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 BUILD = Path(__file__).resolve().parents[2] / "scripts" / "build-steps"
 sys.path.insert(0, str(BUILD))
 
 from config import Config, ConfigError  # noqa: E402
+import host_libs  # noqa: E402
 from host_libs import GNU, GNU_MIRROR, fetch  # noqa: E402
 from memory import GIB, cgroup_limits, job_limit  # noqa: E402
 from runner import Runner, StepError, make_options  # noqa: E402
@@ -130,7 +135,8 @@ class FetchTest(unittest.TestCase):
                                % (tmp, script))
             fetcher.chmod(0o755)
             config = Config({"RGT_builddir": tmp,
-                             "RGT_FETCHER": str(fetcher)})
+                             "RGT_FETCHER": str(fetcher),
+                             "RGT_HOST_LIBS_SHARED_DIR": ""})
             run = Runner("x", "make", {"MAKEFLAGS": "s"})
             try:
                 path = fetch(run, config, GNU + "/x.tar",
@@ -154,6 +160,53 @@ class FetchTest(unittest.TestCase):
         with self.assertRaises(StepError):
             self.fetch("printf bad")
         self.assertEqual(len(self.log), 3)
+
+
+class SharedHostLibsTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.shared = Path(tmp.name)
+        self.config = Config({"RGT_HOST_LIBS_SHARED_DIR": tmp.name,
+                              "RGT_HOST_LIBS_DIR": tmp.name + "/key"})
+        self.run_ = Runner("x", "make", {"MAKEFLAGS": "s"})
+        self.built = []
+        self.fail = False
+
+    def build(self, run, config, name):
+        self.built.append(name)
+        time.sleep(0.2)
+        if self.fail:
+            raise StepError(1)
+
+    def host_lib(self, name):
+        with mock.patch.object(host_libs, "build_host_lib", self.build), \
+                contextlib.redirect_stdout(io.StringIO()):
+            host_libs.host_lib(self.run_, self.config, name)
+
+    def test_built_once(self):
+        for name in ["gmp", "gmp", "zlib"]:
+            self.host_lib(name)
+        self.assertEqual(self.built, ["gmp", "zlib"])
+
+    def test_failure_is_not_kept(self):
+        self.fail = True
+        with self.assertRaises(StepError):
+            self.host_lib("gmp")
+        self.fail = False
+        self.host_lib("gmp")
+        self.assertEqual(self.built, ["gmp", "gmp"])
+
+    def test_two_builds_at_once(self):
+        with mock.patch.object(host_libs, "build_host_lib", self.build), \
+                contextlib.redirect_stdout(io.StringIO()):
+            threads = [threading.Thread(target=host_libs.host_lib, args=(
+                self.run_, self.config, "gmp")) for _ in range(3)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(self.built, ["gmp"])
 
 
 class ConfigTest(unittest.TestCase):

@@ -179,6 +179,10 @@ GROUPS = [
               "static builds the libraries that the host programs use, such "
               "as GMP, and links them statically. system uses those of the "
               "host [static on Linux]", choices=("static", "system")),
+        value("--with-host-libs-dir", "DIR",
+              "keep the libraries of --with-host-libs=static and their "
+              "downloads in DIR, to share them with other build directories "
+              "[the build directory]", also=("no",)),
         flag("--enable-host-gcc",
              "build a GCC for the host first, and the toolchain with it"),
         flag("--enable-host-static-libs",

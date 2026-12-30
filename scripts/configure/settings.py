@@ -1,5 +1,6 @@
 """Turn the options into the settings of the build."""
 
+import hashlib
 import os
 import platform
 import re
@@ -197,6 +198,28 @@ def source_settings(options, srcdir):
             yield name.upper() + "_SRCDIR", options.text(key, default)
 
 
+def host_libs_dir(host, shared, srcdir, compiler):
+    """Return the directory for the libraries of the host programs. A shared
+    directory has one subdirectory for each compiler of the host and each
+    version of the build scripts. compiler tells the compilers apart."""
+    if not shared:
+        return os.path.join(host.env["PWD"], "install-host-libs")
+    key = hashlib.sha256((compiler + platform.machine()).encode())
+    for name in ("build-steps/host_libs.py", "host-libs/wrap.sh"):
+        with open(os.path.join(srcdir, "scripts", name), "rb") as file:
+            key.update(file.read())
+    return os.path.join(shared, key.hexdigest()[:16])
+
+
+def describe_compiler(host, tools):
+    """Return a text that is different for each compiler and C library."""
+    return "".join(host.run(command)[1] for command in (
+        ["echo", tools["CC"], tools["CXX"]],
+        [*tools["CC"].split(), "--version"],
+        [*tools["CXX"].split(), "--version"],
+        ["getconf", "GNU_LIBC_VERSION"]))
+
+
 def install_host_toolchain(host, srcdir, libs_dir):
     """Install the tools, and let the checks after this find them. Return the
     directories for PATH."""
@@ -265,9 +288,18 @@ def host_settings(options, host, srcdir):
                     "--enable-host-gcc, --enable-host-static-libs or "
                     "--with-host")
     libs = choose_host_libs(options, toolchain)
-    libs_dir = os.path.join(host.env["PWD"], "install-host-libs")
-    toolchain_path = install_host_toolchain(host, srcdir, libs_dir) \
-        if toolchain else ""
+    shared_dir = options.text("with_host_libs_dir")
+    if shared_dir:
+        if libs == "system":
+            raise Error("--with-host-libs-dir needs --with-host-libs=static")
+        os.makedirs(shared_dir, exist_ok=True)
+        shared_dir = os.path.realpath(shared_dir)
+    toolchain_path = ""
+    if toolchain:
+        with open(os.path.join(srcdir, "scripts/host-toolchain/pixi.lock"),
+                  encoding="utf-8") as file:
+            libs_dir = host_libs_dir(host, shared_dir, srcdir, file.read())
+        toolchain_path = install_host_toolchain(host, srcdir, libs_dir)
 
     host.find_compiler()
     if not host.find("BASH", ["bash"]):
@@ -295,6 +327,9 @@ def host_settings(options, host, srcdir):
         host_tools = OrderedDict(
             (name, host.which("%s-%s" % (prefix, names[name][0])))
             for name in tools)
+    if not toolchain:
+        libs_dir = host_libs_dir(host, shared_dir, srcdir,
+                                 describe_compiler(host, tools))
     pkg_config_dir = ""
     if libs == "static" and not toolchain:
         pkg_config_dir = wrap_compilers(host, srcdir, libs_dir, host_tools)
@@ -304,6 +339,7 @@ def host_settings(options, host, srcdir):
         ("HOST_TOOLCHAIN_PATH", toolchain_path),
         ("WITH_HOST_LIBS", libs),
         ("HOST_LIBS_DIR", libs_dir),
+        ("HOST_LIBS_SHARED_DIR", shared_dir),
         ("HOST_PKG_CONFIG_DIR", pkg_config_dir),
         ("BUILD_CC", tools["CC"]),
         ("BUILD_CXX", tools["CXX"]),
