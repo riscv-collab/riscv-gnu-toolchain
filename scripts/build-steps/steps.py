@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from libc_steps import GLIBC_PREFIX, LIBC_STEPS, glibc
 from libcs import LIBCS
 from runner import join_flags
 
@@ -394,6 +395,7 @@ def dejagnu(run, config):
 
 # The name of a step is the name of its stamp and of its build directory.
 STEPS = {
+    **LIBC_STEPS,
     "build-binutils-linux-native": binutils_native,
     "install-host-gcc": gcc_host,
     "build-qemu": qemu,
@@ -413,3 +415,10 @@ for _libc in LIBCS:
     if _libc.name != "picolibc":
         STEPS["build-binutils-" + _libc.name] = partial(binutils, libc=_libc)
         STEPS["build-gdb-" + _libc.name] = partial(gdb, libc=_libc)
+
+
+def find_step(name):
+    """Return the function for the step NAME, or None."""
+    if name not in STEPS and name.startswith(GLIBC_PREFIX):
+        return partial(glibc, multilib=name[len(GLIBC_PREFIX):])
+    return STEPS.get(name)

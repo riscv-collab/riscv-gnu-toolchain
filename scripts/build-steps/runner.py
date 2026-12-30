@@ -71,13 +71,21 @@ class Runner:
         command = (env + " " + src + "/configure").strip()
         self.sh("cd %s && %s" % (self.name, join_flags(command, flags)))
 
+    def write(self, name, text):
+        """Write a file in the build directory."""
+        path = Path(self.name, name)
+        if not self.silent:
+            print("write %s:\n%s" % (path, text), flush=True)
+        if not self.dry_run:
+            path.write_text(text)
+
     def cmake(self, src, flags):
         """Run cmake for SRC in the build directory."""
         self.sh("cd %s && %s" % (self.name, join_flags("cmake " + src, flags)))
 
-    def make(self, *args):
+    def make(self, *args, prefix=""):
         """Run make in the build directory."""
-        self.sh(" ".join([self._make, "-C", self.name, *args]))
+        self.sh(prefix + " ".join([self._make, "-C", self.name, *args]))
 
     def make_install(self, install_target):
         self.make()

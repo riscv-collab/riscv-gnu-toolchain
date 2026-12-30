@@ -9,14 +9,14 @@ from pathlib import Path
 
 from config import Config, ConfigError
 from runner import run_step
-from steps import STEPS
+from steps import find_step
 
 
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: run.py stamps/<step>")
     stamp = sys.argv[1]
-    step = STEPS.get(Path(stamp).name)
+    step = find_step(Path(stamp).name)
     if not step:
         sys.exit("run.py: unknown step: " + stamp)
     config = Config(os.environ)

@@ -186,6 +186,9 @@ def setup(work, tuples):
         for osname in ["elf", "linux-gnu"]:
             write(prefix / f"bin/riscv{xlen}-unknown-{osname}-gcc", tool,
                   executable=True)
+    if tuples.endswith("-elf"):
+        # Newlib asks the compiler for its multilibs.
+        write(prefix / f"bin/{tuples}-gcc", tool, executable=True)
 
 
 def target_tuple(options):
