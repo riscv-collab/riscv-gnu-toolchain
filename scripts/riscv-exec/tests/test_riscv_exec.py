@@ -8,6 +8,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -318,17 +319,44 @@ class RunTest(unittest.TestCase):
                 process.send_signal(number)
                 self.assertEqual(process.wait(), 41)
 
-        with self.subTest("Ctrl+C"):
-            pid, terminal = pty.fork()
-            if pid == 0:
-                os.execve(command[0], command, self.env)
-            output = b""
-            while b"ready" not in output:
-                output += os.read(terminal, 1024)
-            os.write(terminal, b"\x03")
-            status = os.waitpid(pid, 0)[1]
-            os.close(terminal)
-            self.assertEqual(status, 41 << 8)
+        for name in ("Ctrl+C", "kill"):
+            with self.subTest(name):
+                pid, terminal = pty.fork()
+                if pid == 0:
+                    os.execve(command[0], command, self.env)
+                output = b""
+                while b"ready" not in output:
+                    output += os.read(terminal, 1024)
+                if name == "kill":
+                    os.kill(pid, signal.SIGINT)
+                else:
+                    os.write(terminal, b"\x03")
+                status = os.waitpid(pid, 0)[1]
+                os.close(terminal)
+                self.assertEqual(status, 41 << 8)
+
+    def test_timeout_stops_the_program(self):
+        self.fake("qemu-riscv64", "sleep 0.3; echo $$; exec sleep 50")
+        command = [str(TOP / "riscv-exec"), "--timeout=20", self.program()]
+
+        def stopped(pid):
+            for _ in range(20):
+                if subprocess.check_output(["ps", "-o", "stat=", "-p",
+                                            str(int(pid))])[:1] == b"T":
+                    return True
+                time.sleep(0.05)
+            return False
+
+        with subprocess.Popen(command, stdin=subprocess.DEVNULL, env=self.env,
+                              stdout=subprocess.PIPE) as process:
+            pid = process.stdout.readline()
+            process.send_signal(signal.SIGTSTP)
+            status = os.waitpid(process.pid, os.WUNTRACED)[1]
+            both = os.WIFSTOPPED(status) and stopped(pid)
+            process.send_signal(signal.SIGCONT)
+            process.send_signal(signal.SIGTERM)
+        self.assertTrue(both)
+        self.assertEqual(process.returncode, -signal.SIGTERM)
 
     def test_timeout_keeps_the_signal(self):
         for number in (signal.SIGKILL, signal.SIGSEGV):
