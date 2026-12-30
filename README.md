@@ -176,6 +176,21 @@ use its C library and run its programs directly, without a simulator:
   that are not known.
   `make check-smoke` tries the installed GCC with a few small programs.
 
+### Building a compiler that runs on RISC-V
+
+With `--enable-linux`, `make linux-native` builds the cross toolchain, and with
+it a second GCC and binutils that run on RISC-V Linux:
+
+    ./configure --prefix=/opt/riscv --enable-linux
+    make linux-native
+
+They are in `/opt/riscv/native`, with their own copy of glibc and its headers in
+`native/sysroot`. You can copy `native` to any directory of a RISC-V machine and
+use `native/bin/gcc` there. That machine needs a glibc that is not older than
+the one of the toolchain, both for GCC and for the programs that it builds.
+Programs use the `libstdc++` or `libgfortran` of that machine. If it has none, or
+an older one, set `LD_LIBRARY_PATH` to `native/lib`.
+
 ### Multilib
 
 Add `--enable-multilib` to build runtime libraries for both 32-bit and

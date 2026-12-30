@@ -27,6 +27,7 @@ def native_flags(config):
         "--target=" + config.LINUX_TUPLE,
         config.CONFIGURE_HOST,
         "--prefix=" + config.INSTALL_DIR + "/native",
+        "--with-sysroot=%s/native/sysroot" % config.INSTALL_DIR,
     ]
 
 
@@ -229,8 +230,11 @@ def copy_target_libs(run, config, libc):
 
 
 def gcc_native(run, config, libc):
-    """A GCC that runs on the target."""
+    """A GCC that runs on the target.  It has its own copy of the sysroot, so
+    that <prefix>/native can be moved to another machine."""
     get_prerequisites(run, config)
+    run.sh("set -e; cd %s; mkdir -p native; rm -rf native/sysroot; "
+           "cp -a %s native/sysroot" % (config.INSTALL_DIR, config.SYSROOT))
     run.new_dir()
     run.configure(config.GCC_SRCDIR, [
         *native_flags(config),
@@ -239,14 +243,11 @@ def gcc_native(run, config, libc):
         "--enable-tls",
         "--enable-languages=" + (config.ENABLED_LANGUAGES or libc.languages),
         "--disable-bootstrap",
-        "--with-native-system-header-dir=%s/native/include"
-        % config.INSTALL_DIR,
         config.MULTILIB_FLAGS,
         *gcc_common_flags(config),
         config.GCC_EXTRA_CONFIGURE_FLAGS,
     ], env=native_env(config))
     run.make_install(config.INSTALL_TARGET)
-    copy_target_libs(run, config, libc)
 
 
 def binutils_for_this_machine(run, config):
