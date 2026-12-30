@@ -168,6 +168,14 @@ GROUPS = [
         flag("--enable-qemu-system",
              "also build QEMU for the emulation of whole systems"),
     ]),
+    ("Prebuilt test tools", [
+        value("--with-prebuilt-qemu", "DIR",
+              "run the tests with DIR/bin/qemu-riscv64 and qemu-riscv32, "
+              "instead of building QEMU", also=("no",)),
+        value("--with-prebuilt-dejagnu", "DIR",
+              "run the tests with DIR/bin/runtest, instead of building "
+              "DejaGnu", also=("no",)),
+    ]),
     ("Host", [
         value("--with-host-toolchain", "NAME",
               "get the host compiler and the build tools with pixi, not from "

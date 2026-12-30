@@ -186,6 +186,44 @@ def component_settings(options, target):
     ]
 
 
+def find_programs(directory, names):
+    """Return DIRECTORY/bin, which must have one of the programs."""
+    path = os.path.abspath(os.path.join(directory, "bin"))
+    if not any(os.access(os.path.join(path, name), os.X_OK)
+               for name in names):
+        raise Error("no %s in %s" % (
+            " or ".join("bin/" + name for name in names), directory))
+    return path
+
+
+def test_settings(options, host, components):
+    """The programs for the tests that are not built."""
+    qemu = options.text("with_prebuilt_qemu")
+    if qemu:
+        qemu = os.path.realpath(
+            find_programs(qemu, ("qemu-riscv64", "qemu-riscv32")))
+        if options.is_on("enable_qemu_system"):
+            raise Error("--enable-qemu-system does not work with "
+                        "--with-prebuilt-qemu")
+        if "qemu" in components:
+            raise Error("--with-prebuilt-qemu does not work with qemu in "
+                        "--with-components")
+    dejagnu = options.text("with_prebuilt_dejagnu")
+    if dejagnu:
+        runtest = os.path.join(find_programs(dejagnu, ("runtest",)),
+                               "runtest")
+        # A directory with only runtest, because the other programs next to
+        # it, such as those in /usr/bin, must not come first in PATH.
+        dejagnu = os.path.join(host.env["PWD"], "prebuilt-dejagnu")
+        shutil.rmtree(dejagnu, ignore_errors=True)
+        os.mkdir(dejagnu)
+        script = os.path.join(dejagnu, "runtest")
+        with open(script, "w", encoding="utf-8") as file:
+            file.write('#!/bin/sh\nexec "%s" "$@"\n' % runtest)
+        os.chmod(script, 0o755)
+    return [("PREBUILT_QEMU", qemu), ("PREBUILT_DEJAGNU", dejagnu)]
+
+
 def source_settings(options, srcdir):
     """The directories of the sources."""
     submodules = {"uclibc": "uclibc-ng",
@@ -378,6 +416,7 @@ def configure(options, host, srcdir, prefix):
                             ("NATIVE_LD", native_tools[1])])
     settings.update(component_settings(options, target))
     settings.update(target_settings(options, target, prebuilt_abi))
+    settings.update(test_settings(options, host, components))
     settings.update(source_settings(options, srcdir))
     # The last ones, since these checks take longer.
     settings.update(host_settings(options, host, srcdir))
