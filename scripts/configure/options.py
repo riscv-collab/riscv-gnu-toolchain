@@ -144,6 +144,16 @@ GROUPS = [
         value("--with-target-cxxflags", "FLAGS",
               "more C++ flags for the target libraries"),
     ]),
+    ("Prebuilt toolchain", [
+        value("--with-prebuilt-toolchain", "DIR",
+              "copy the toolchain in DIR to the prefix, and build only what "
+              "--with-components lists. Options such as --with-arch default "
+              "to those of the prebuilt GCC"),
+        value("--with-components", "LIST",
+              "what to build over the prebuilt toolchain, such as gcc or "
+              "binutils,gcc. LIST can have binutils, gcc, libc, gdb, llvm, "
+              "qemu and spike"),
+    ]),
     ("Tests", [
         value("--with-sim", "SIM",
               "simulator for the tests: qemu, spike or gdb [qemu]",

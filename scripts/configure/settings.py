@@ -5,6 +5,7 @@ import re
 import shutil
 from collections import OrderedDict
 
+from .defaults import use_prebuilt
 from .errors import Error
 from .options import OPTIONS
 
@@ -36,6 +37,11 @@ class Values(dict):
         """The value of an option that is given and not turned off."""
         value = self.get(name)
         return default if value in (None, "no") else value
+
+    def default_to(self, name, value):
+        """Set an option that is not given."""
+        if value and not self.get(name):
+            self[name] = value
 
     def argument(self, name, default):
         """The argument that turns the option on or off."""
@@ -91,12 +97,9 @@ def link_host_static_libs(host):
     return " ".join(flags)
 
 
-def target_settings(options, target):
+def target_settings(options, target, prebuilt_abi):
     """What the toolchain makes programs for."""
-    arch = options.get("with_arch", "rv64gc")
-    if not arch:
-        # Do not build for another arch when a variable of a script is empty.
-        raise Error("--with-arch needs an ISA string or a profile")
+    arch = options.get("with_arch") or "rv64gc"
     abi = options.get("with_abi") or default_abi(arch)
     check_abi(arch, abi)
     endian = options.text("with_endian", "little")
@@ -109,6 +112,9 @@ def target_settings(options, target):
     if (multilib or generator) and target in ("musl", "uclibc", "picolibc"):
         # They build GCC and the library for one arch only.
         raise Error("multilib is not supported for the %s toolchain" % target)
+    if prebuilt_abi not in ("", abi) and not multilib and not generator:
+        raise Error("the prebuilt toolchain uses the ABI %s, not %s" % (
+            prebuilt_abi, abi))
     multilibs = dict(STANDARD_MULTILIBS)
     if endian == "little":
         # There is no support for vectors on big-endian systems yet.
@@ -271,16 +277,23 @@ def host_settings(options, host, srcdir):
     ]
 
 
-def configure(options, host, srcdir):
+def configure(options, host, srcdir, prefix):
     """Check the options and the host, and return the variables of config.mk.
 
     options is the values of an Arguments object.
     """
     options = Values(options)
+    if not options.get("with_arch", "rv64gc"):
+        # Do not build for another arch when a variable of a script is empty.
+        raise Error("--with-arch needs an ISA string or a profile")
     target = next((name for name in TARGETS
                    if options.is_on("enable_" + name)), "newlib")
-    settings = OrderedDict(component_settings(options, target))
-    settings.update(target_settings(options, target))
+    prebuilt, components, prebuilt_abi = use_prebuilt(options, host, target,
+                                                      prefix)
+    settings = OrderedDict([("PREBUILT_TOOLCHAIN", prebuilt),
+                            ("COMPONENTS", " ".join(components))])
+    settings.update(component_settings(options, target))
+    settings.update(target_settings(options, target, prebuilt_abi))
     settings.update(source_settings(options, srcdir))
     # The last ones, since these checks take longer.
     settings.update(host_settings(options, host, srcdir))

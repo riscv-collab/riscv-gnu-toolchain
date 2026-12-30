@@ -425,10 +425,27 @@ def dejagnu(run, config):
     run.make_install("install")
 
 
+def copy_prebuilt(run, config):
+    """Start with a copy of the prebuilt toolchain."""
+    run.sh("cp -a %s/. %s/" % (config.PREBUILT_TOOLCHAIN, config.INSTALL_DIR))
+    # The directories below have a version in their path.  An old one next to
+    # the new one confuses Clang, which looks for the latest GCC.
+    remove = []
+    if "gcc" in config.COMPONENTS.split():
+        remove += ["lib/gcc/" + config.TARGET_TUPLE,
+                   "libexec/gcc/" + config.TARGET_TUPLE,
+                   config.TARGET_TUPLE + "/include/c++"]
+    if "llvm" in config.COMPONENTS.split():
+        remove.append("lib/clang")
+    for path in remove:
+        run.sh("rm -rf %s/%s" % (config.INSTALL_DIR, path))
+
+
 # The name of a step is the name of its stamp and of its build directory.
 STEPS = {
     **LIBC_STEPS,
     **HOST_LIB_STEPS,
+    "copy-prebuilt-toolchain": copy_prebuilt,
     "build-binutils-linux-native": binutils_native,
     "install-host-gcc": gcc_host,
     "build-qemu": qemu,

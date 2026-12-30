@@ -107,7 +107,7 @@ def run(script, args, arguments, log):
     settings = OrderedDict([
         ("srcdir", srcdir), ("top_srcdir", top_srcdir),
         ("builddir", builddir), ("INSTALL_DIR", prefix)])
-    settings.update(configure(arguments.values, host, srcdir))
+    settings.update(configure(arguments.values, host, srcdir, prefix))
     text = config_mk(command, settings)
     log.write("\nconfig.mk:\n" + text)
 

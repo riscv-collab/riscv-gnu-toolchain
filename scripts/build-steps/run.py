@@ -21,6 +21,8 @@ def main():
         sys.exit("run.py: unknown step: " + stamp)
     config = Config(os.environ)
     try:
+        if Path(stamp).name in config.COPIED_STEPS.split():
+            return run_step(stamp, lambda run: None, config.MAKE, os.environ)
         return run_step(stamp, partial(step, config=config), config.MAKE,
                         os.environ)
     except (ConfigError, OSError) as error:

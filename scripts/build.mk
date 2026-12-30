@@ -91,6 +91,7 @@ PICOLIBC_TUPLE ?= $(call make_tuple,$(XLEN),elf)
 LINUX_TUPLE  ?= $(call make_tuple,$(XLEN),linux-gnu)
 MUSL_TUPLE ?= $(call make_tuple,$(XLEN),linux-musl)
 UCLIBC_TUPLE ?= $(call make_tuple,$(XLEN),linux-uclibc)
+TARGET_TUPLE := $($(shell echo $(DEFAULT_TARGET) | tr a-z A-Z)_TUPLE)
 
 # When MULTILIB_GEN specifies code model variants (--cmodel), omit the global
 # cmodel flag so GCC's multilib mechanism can set the correct -mcmodel per
@@ -324,14 +325,54 @@ stamps/check-write-permission:
 	rm -r $(INSTALL_DIR)/.test
 	mkdir -p $(dir $@) && touch $@
 
-stamps/build-linux-headers:
-	mkdir -p $(SYSROOT)/usr/
-ifdef LINUX_HEADERS_SRCDIR
-	cp -a $(LINUX_HEADERS_SRCDIR) $(SYSROOT)/usr/
-else
-	cp -a $(srcdir)/linux-headers/include $(SYSROOT)/usr/
+# --with-prebuilt-toolchain: copy it, and build only COMPONENTS over it. The
+# steps of all other components have nothing to do.
+GCC_LIBCS := newlib picolibc linux musl uclibc
+ifneq ($(PREBUILT_TOOLCHAIN),)
+PREPARATION_STAMP += stamps/copy-prebuilt-toolchain
+# Not every toolchain has a simulator, or DejaGnu.
+prebuilt_sim = $(if $(and \
+	$(wildcard $(PREBUILT_TOOLCHAIN)/bin/$(1)), \
+	$(wildcard $(PREBUILT_TOOLCHAIN)/share/riscv-exec/$(2)-extensions.txt)),$(2))
+COPIED_COMPONENTS := $(filter-out $(COMPONENTS), binutils gcc libc gdb llvm \
+	$(call prebuilt_sim,qemu-riscv64,qemu) $(call prebuilt_sim,spike,spike) \
+	$(if $(wildcard $(PREBUILT_TOOLCHAIN)/bin/runtest),dejagnu))
+copied = $(filter $(1),$(COPIED_COMPONENTS))
+COPIED_STEPS := \
+	$(if $(call copied,binutils),$(GCC_LIBCS:%=build-binutils-%)) \
+	$(if $(call copied,gcc),$(GCC_LIBCS:%=build-gcc-%-stage2)) \
+	$(if $(call copied,gcc libc),$(GCC_LIBCS:%=build-gcc-%-stage1)) \
+	$(if $(call copied,libc),build-linux-headers build-newlib \
+	  build-newlib-nano merge-newlib-nano build-picolibc \
+	  build-glibc-linux-headers $(GLIBC_MULTILIB_NAMES:%=build-glibc-linux-%) \
+	  build-musl-linux-headers build-musl-linux build-uclibc-linux) \
+	$(if $(call copied,gdb),$(GCC_LIBCS:%=build-gdb-%)) \
+	$(if $(call copied,llvm),$(GCC_LIBCS:%=build-llvm-%)) \
+	$(if $(call copied,qemu),build-qemu) \
+	$(if $(call copied,spike),build-spike build-pk32 build-pk64) \
+	$(if $(call copied,dejagnu),build-dejagnu)
+# These sources are not needed. LLVM uses a header of binutils.
+COPIED_SOURCES := \
+	$(if $(call copied,llvm),LLVM $(if $(call copied,binutils),BINUTILS)) \
+	$(if $(call copied,gcc),GCC) $(if $(call copied,gdb),GDB) \
+	$(if $(call copied,libc),NEWLIB PICOLIBC GLIBC MUSL UCLIBC) \
+	$(if $(call copied,qemu),QEMU) $(if $(call copied,spike),SPIKE PK) \
+	$(if $(call copied,dejagnu),DEJAGNU)
+
+all: $(patsubst %,stamps/build-%,$(filter qemu spike,$(COMPONENTS)))
+
+# A testsuite needs the build directory of its component.
+CHECKED_LIBCS := newlib newlib-nano linux
+$(foreach c,$(filter binutils gcc gdb,$(COPIED_COMPONENTS)), \
+	$(CHECKED_LIBCS:%=stamps/check-$(c)-%)): no-build-directory
+ifneq ($(call copied,libc),)
+$(GLIBC_MULTILIB_NAMES:%=stamps/check-glibc-linux-%): no-build-directory
 endif
-	mkdir -p $(dir $@) && touch $@
+.PHONY: no-build-directory
+no-build-directory:
+	@echo "Only the tests of these components can run: $(COMPONENTS)" >&2; \
+	exit 1
+endif
 
 #
 # Rule for auto init submodules
@@ -342,7 +383,8 @@ endif
 $(foreach v,GCC BINUTILS GDB NEWLIB PICOLIBC GLIBC MUSL UCLIBC QEMU SPIKE PK \
 	LLVM DEJAGNU, \
 	$(eval $(v)_SRC_GIT := \
-	  $(if $(findstring $(srcdir),$($(v)_SRCDIR)),$($(v)_SRCDIR)/.git)))
+	  $(if $(filter $(v),$(COPIED_SOURCES)),, \
+	    $(if $(findstring $(srcdir),$($(v)_SRCDIR)),$($(v)_SRCDIR)/.git))))
 
 ifneq ("$(wildcard $(GCC_SRCDIR)/.git)","")
 GCCPKGVER := g$(shell git -C $(GCC_SRCDIR) describe --always --dirty --exclude '*')
@@ -387,10 +429,17 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET \
 	BUILD_CC BUILD_CXX CMAKE MESON NINJA PYTHON3 \
 	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP \
-	HOST_TOOLCHAIN HOST_LIBS_DIR FETCHER
+	HOST_TOOLCHAIN HOST_LIBS_DIR FETCHER \
+	PREBUILT_TOOLCHAIN COMPONENTS COPIED_STEPS TARGET_TUPLE
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
 BUILD_STEP = $(PYTHON3) $(srcdir)/scripts/build-steps/run.py $@
+
+stamps/copy-prebuilt-toolchain: stamps/check-write-permission
+	+$(BUILD_STEP)
+
+stamps/build-linux-headers: $(PREPARATION_STAMP)
+	+$(BUILD_STEP)
 
 $(HOST_LIBS:%=stamps/build-host-lib-%): stamps/check-write-permission
 	+$(BUILD_STEP)
@@ -427,8 +476,6 @@ $(addprefix stamps/build-gdb-,newlib linux musl uclibc): \
 
 # GCC is built twice: stage 1 builds the C library, and stage 2 is the final
 # compiler, built with that library.
-GCC_LIBCS := newlib picolibc linux musl uclibc
-
 $(GCC_LIBCS:%=stamps/build-gcc-%-stage1): stamps/build-gcc-%-stage1: \
 		$(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-%
 	+$(BUILD_STEP)
