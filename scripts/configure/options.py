@@ -100,6 +100,9 @@ GROUPS = [
               "default RISC-V ISA string or profile [rv64gc]"),
         value("--with-abi", "ABI",
               "default RISC-V ABI [what fits to the arch, such as lp64d]"),
+        value("--with-cpu", "CPU",
+              "build for this CPU: sets the defaults of --with-arch and "
+              "--with-tune. scripts/cpus.txt has the names", also=("no",)),
         value("--with-tune", "CPU",
               "default CPU to tune for [the default of GCC]",
               also=("no",)),

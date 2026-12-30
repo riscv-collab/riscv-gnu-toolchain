@@ -79,6 +79,22 @@ class ArchTest(ConfigureTest):
             self.results(*(["--with-arch=" + arch] for arch, _ in cases)),
             [" ".join(case) for case in cases])
 
+    def test_cpu(self):
+        self.assertEqual(self.results(
+            ["--with-cpu=sifive-u74"],
+            ["--with-cpu=sifive-e21", "--with-tune=size"],
+            ["--with-cpu=sifive-u74", "--with-arch=rv64imac_zba"]), [
+                "rv64imafdc lp64d sifive-u74",
+                "rv32imac ilp32 size",
+                "rv64imac_zba lp64 sifive-u74"])
+
+    def test_unknown_cpu(self):
+        run = subprocess.run([str(ROOT / "configure"), "--with-cpu=sifive.u74"],
+                             cwd=str(self.dir), stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, universal_newlines=True)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertIn("unknown CPU: sifive.u74", run.stderr)
+
 
 class LongArchTest(ConfigureTest):
     ARCH = "rv64gc" + "_zvl128b" * 30

@@ -78,6 +78,13 @@ environment.  To build a 32-bit toolchain, pass the arch and ABI, e.g.:
 
     ./configure --prefix=/opt/riscv --with-arch=rv32gc --with-abi=ilp32d
 
+Or name the CPU, one of those in `scripts/cpus.txt`:
+
+    ./configure --prefix=/opt/riscv --with-cpu=sifive-u74
+
+This sets the arch, the ABI and `--with-tune`. Each of these options can still
+be given, and then wins.
+
 Supported architectures are rv32i or rv64i plus standard extensions (a)tomics,
 (m)ultiplication and division, (f)loat, (d)ouble, or (g)eneral for MAFD.
 

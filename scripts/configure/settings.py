@@ -8,7 +8,7 @@ import shutil
 import zlib
 from collections import OrderedDict
 
-from .defaults import use_native, use_prebuilt
+from .defaults import use_cpu, use_native, use_prebuilt
 from .errors import Error
 from .options import OPTIONS
 
@@ -413,6 +413,7 @@ def configure(options, host, srcdir, prefix):
         raise Error("--with-arch needs an ISA string or a profile")
     target = next((name for name in TARGETS
                    if options.is_on("enable_" + name)), "newlib")
+    use_cpu(options, srcdir)
     prebuilt = prebuilt_abi = ""
     native_tools = ["", ""]
     if target == "native":

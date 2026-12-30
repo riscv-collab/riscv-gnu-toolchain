@@ -3,6 +3,7 @@
 import glob
 import os
 import re
+from collections import OrderedDict
 
 from .errors import Error
 
@@ -23,6 +24,28 @@ def list_components(options, known):
                          if options.is_on("enable_native") else
                          "unknown component: ") + component)
     return components
+
+
+def read_cpus(srcdir):
+    """Return the arch of each CPU."""
+    with open(os.path.join(srcdir, "scripts/cpus.txt"),
+              encoding="utf-8") as file:
+        return OrderedDict(line.split() for line in file
+                           if line.strip() and not line.startswith("#"))
+
+
+def use_cpu(options, srcdir):
+    """Let --with-cpu set the arch and the tuning. This is not --with-cpu of
+    GCC: that wins over --with-arch, does not set the tune option, and the
+    other components do not have it."""
+    cpu = options.text("with_cpu")
+    if cpu:
+        arch = read_cpus(srcdir).get(cpu)
+        if not arch:
+            raise Error("unknown CPU: %s. Use one in scripts/cpus.txt, or "
+                        "--with-arch and --with-tune" % cpu)
+        options.default_to("with_arch", arch)
+        options.default_to("with_tune", cpu)
 
 
 def use_native(options, host):

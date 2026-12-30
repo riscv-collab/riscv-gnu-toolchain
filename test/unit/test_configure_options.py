@@ -170,6 +170,8 @@ class RunTest(unittest.TestCase):
                 (["--enable-lvm"], "error: unknown option: --enable-lvm"),
                 (["CC=/none"], "C compiler /none cannot build programs"),
                 (["--with-arch="], "--with-arch needs an ISA string"),
+                (["--with-cpu=sifive-x280", "--with-arch="],
+                 "--with-arch needs an ISA string"),
                 (["--with-arch=default"], "--with-arch needs an ISA string"),
                 (["CC=gcc\n-g"], "has a line break"),
                 (["--enable-musl", "--enable-multilib"],
