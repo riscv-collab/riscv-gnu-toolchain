@@ -21,6 +21,11 @@ PROFILE_ABIS = {"32": ("ilp32", "ilp32f", "ilp32d"),
                 "64": ("lp64", "lp64f", "lp64d")}
 
 
+HOST_TOOLS = OrderedDict([
+    ("CXX", ["g++", "c++", "clang++"]), ("AR", ["ar"]), ("NM", ["nm"]),
+    ("RANLIB", ["ranlib"]), ("STRIP", ["strip"])])
+
+
 class Values(dict):
     """The values of the options that are given."""
 
@@ -194,10 +199,28 @@ def host_settings(options, host):
     if not any(host.find(name.upper(), [name])
                for name in ("curl", "wget", "ftp")):
         raise Error("curl, wget or ftp is needed")
+    tools = OrderedDict([("CC", host.env["CC"])])
+    for name, names in HOST_TOOLS.items():
+        tools[name] = host.tool(name, names)
+    others = [(name, host.tool(name, [name.lower()]))
+              for name in ("CMAKE", "MESON", "NINJA", "PYTHON3")]
     static_libs = link_host_static_libs(host) \
         if options.is_on("enable_host_static_libs") else ""
 
+    # The same tools for the machine that runs the toolchain.
+    host_tools = tools
+    prefix = options.text("with_host")
+    if prefix:
+        names = dict(HOST_TOOLS, CC=["gcc"])
+        host_tools = OrderedDict(
+            (name, host.which("%s-%s" % (prefix, names[name][0])))
+            for name in tools)
+
     return [
+        ("BUILD_CC", tools["CC"]),
+        ("BUILD_CXX", tools["CXX"]),
+        *others,
+        *(("HOST_" + name, path) for name, path in host_tools.items()),
         ("AWK", awk),
         ("SED", sed),
         # GCC has a script to download these, if any is missing.

@@ -51,7 +51,7 @@ class Host:
         """Find programs. The order in PATH counts more than in NAMES."""
         for directory in self.env.get("PATH", os.defpath).split(os.pathsep):
             for name in names:
-                path = os.path.join(directory or ".", name)
+                path = os.path.join(self.env["PWD"], directory, name)
                 if os.path.isfile(path) and os.access(path, os.X_OK):
                     yield path
 
@@ -68,6 +68,21 @@ class Host:
              if not is_gnu or "GNU" in self.run([path, "--version"])[1]), None)
         self.say(path or "no")
         return path
+
+    def which(self, name):
+        """Return the path of a program, or an empty string."""
+        return next(self._paths([name]), "")
+
+    def absolute(self, command):
+        """Return the command with absolute paths, whatever PATH is later. It
+        can have more than one program, such as "ccache gcc"."""
+        def path_of(word):
+            if word.startswith("-") or os.path.isabs(word):
+                return word
+            if "/" in word:
+                return os.path.join(self.env["PWD"], word)
+            return self.which(word) or word
+        return " ".join(map(path_of, command.split()))
 
     def compile(self, source, libs=()):
         """Tell if the C compiler can build a program."""
@@ -88,13 +103,19 @@ class Host:
         if not self.env.get("CC"):
             self.env["CC"] = next(
                 (name for name in ("gcc", "cc", "clang")
-                 if next(self._paths([name]), None)), "")
+                 if self.which(name)), "")
         self.say(self.env["CC"] or "no")
         if not self.env["CC"]:
             raise Error("no C compiler found. Set CC to use another one")
         if not self.compile("int main(void) { return 0; }\n"):
             raise Error("the C compiler %s cannot build programs. See "
                         "config.log for the details" % self.env["CC"])
+        self.env["CC"] = self.absolute(self.env["CC"])
+
+    def tool(self, variable, names):
+        """Return the command for a tool of the build. If it is not there, it
+        only matters for the parts that need it."""
+        return self.absolute(self.find(variable, names) or names[0])
 
     def has_libraries(self, libraries):
         """Tell if all libraries are there. LIBRARIES has pairs of a library

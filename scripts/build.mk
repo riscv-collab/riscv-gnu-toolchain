@@ -15,7 +15,7 @@ LLVM_PARALLEL_LINK_JOBS ?= 4
 # these compiles are bounded by the -j of the build like every other job.
 FLANG_PARALLEL_COMPILE_JOBS ?=
 ifeq ($(LLVM_GENERATOR),Ninja)
-LLVM_BUILD_TOOL = ninja $(if $(LLVM_PARALLEL_JOBS),-j$(LLVM_PARALLEL_JOBS)) -C
+LLVM_BUILD_TOOL = $(NINJA) $(if $(LLVM_PARALLEL_JOBS),-j$(LLVM_PARALLEL_JOBS)) -C
 else
 LLVM_BUILD_TOOL = $(MAKE) -C
 endif
@@ -156,6 +156,8 @@ all: $(DEFAULT_TARGET)
 ifeq ($(ENABLE_HOST_GCC),yes)
 PREPARATION_STAMP+= stamps/install-host-gcc
 PATH := $(builddir)/install-host-gcc/bin:$(PATH)
+HOST_CC := $(builddir)/install-host-gcc/bin/gcc
+HOST_CXX := $(builddir)/install-host-gcc/bin/g++
 GCC_CHECKING_FLAGS := $(GCC_CHECKING_FLAGS) --enable-werror-always
 endif
 newlib: stamps/build-gcc-newlib-stage2
@@ -367,10 +369,12 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	NEWLIB_SRCDIR NEWLIB_TARGET_FLAGS PICOLIBC_SRCDIR \
 	PICOLIBC_TARGET_FLAGS GLIBC_SRCDIR GLIBC_TARGET_FLAGS ENDIAN_POSTFIX \
 	MUSL_SRCDIR MUSL_TARGET_FLAGS MUSL_CXX_FOR_TARGET UCLIBC_SRCDIR \
-	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET
+	LINUX_HEADERS_SRCDIR ASFLAGS_FOR_TARGET \
+	BUILD_CC BUILD_CXX CMAKE MESON NINJA PYTHON3 \
+	HOST_CC HOST_CXX HOST_AR HOST_NM HOST_RANLIB HOST_STRIP
 $(foreach v,$(BUILD_VARS),$(eval export RGT_$(v) = $$($(v))))
 
-BUILD_STEP = $(srcdir)/scripts/build-steps/run.py $@
+BUILD_STEP = $(PYTHON3) $(srcdir)/scripts/build-steps/run.py $@
 
 # Picolibc shares the bare-metal ELF target tuple with newlib, so its
 # binutils and gdb builds are identical. Reuse the newlib ones instead

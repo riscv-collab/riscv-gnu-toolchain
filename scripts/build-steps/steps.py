@@ -2,6 +2,7 @@
 
 from functools import partial
 
+from host_tools import host_env, native_env
 from libc_steps import GLIBC_PREFIX, LIBC_STEPS, glibc
 from libcs import LIBCS
 from runner import join_flags
@@ -59,7 +60,7 @@ def binutils(run, config, libc):
     run.configure(config.BINUTILS_SRCDIR, [
         *target_flags(config, libc),
         *binutils_flags(config, libc.linux, config.BINUTILS_TARGET_FLAGS),
-    ], env=cc_for_target(config, libc))
+    ], env=host_env(config) + " " + cc_for_target(config, libc))
     run.make_install(config.INSTALL_TARGET)
 
 
@@ -69,7 +70,7 @@ def binutils_native(run, config):
     run.configure(config.BINUTILS_SRCDIR, [
         *native_flags(config),
         *binutils_flags(config, True, config.BINUTILS_NATIVE_FLAGS),
-    ])
+    ], env=native_env(config))
     run.make_install(config.INSTALL_TARGET)
 
 
@@ -89,7 +90,7 @@ def gdb(run, config, libc):
         "--disable-gold",
         "--disable-gprof",
         "--disable-gprofng",
-    ], env=cc_for_target(config, libc))
+    ], env=host_env(config) + " " + cc_for_target(config, libc))
     run.make_install(config.INSTALL_TARGET)
 
 
@@ -173,7 +174,7 @@ def gcc_stage1(run, config, libc):
         *flags,
         *libc.stage1,
         *gcc_cross_flags(config, libc),
-    ])
+    ], env=host_env(config))
     for goal in goals:
         run.make(*["inhibit-libc=true"] * libc.linux, goal)
 
@@ -194,7 +195,7 @@ def gcc_stage2(run, config, libc):
         *libc.stage2,
         config.GCC_WITH_SPECS,
         *gcc_cross_flags(config, libc),
-    ])
+    ], env=host_env(config))
     run.make_install(config.INSTALL_TARGET)
     if libc.linux:
         copy_target_libs(run, config, libc)
@@ -222,7 +223,7 @@ def gcc_native(run, config, libc):
         config.MULTILIB_FLAGS,
         *gcc_common_flags(config),
         config.GCC_EXTRA_CONFIGURE_FLAGS,
-    ])
+    ], env=native_env(config))
     run.make_install(config.INSTALL_TARGET)
     copy_target_libs(run, config, libc)
 
@@ -237,7 +238,7 @@ def gcc_host(run, config):
         "--enable-languages=c,c++",
         "--disable-bootstrap",
         "--disable-multilib",
-    ])
+    ], env='CC="%s" CXX="%s"' % (config.BUILD_CC, config.BUILD_CXX))
     run.make_install(config.INSTALL_TARGET)
 
 
@@ -252,7 +253,7 @@ def llvm(run, config, libc):
         flags = llvm_linux_flags(config, libc, triple)
     else:
         flags = ['-DLLVM_ENABLE_PROJECTS="llvm;clang;lld"']
-    run.cmake(config.LLVM_SRCDIR + "/llvm", [
+    run.cmake(config.CMAKE, config.LLVM_SRCDIR + "/llvm", [
         '-G "%s"' % config.LLVM_GENERATOR,
         "-DCMAKE_INSTALL_PREFIX=" + config.INSTALL_DIR,
         "-DCMAKE_BUILD_TYPE=Release",
@@ -261,9 +262,10 @@ def llvm(run, config, libc):
         "-DLLVM_INSTALL_TOOLCHAIN_ONLY=On",
         "-DLLVM_BINUTILS_INCDIR=%s/include" % config.BINUTILS_SRCDIR,
         "-DLLVM_PARALLEL_LINK_JOBS=" + config.LLVM_PARALLEL_LINK_JOBS,
+        *cmake_tools(config),
         *flags,
         config.LLVM_EXTRA_CONFIGURE_FLAGS,
-    ])
+    ], env='CC="%s" CXX="%s"' % (config.HOST_CC, config.HOST_CXX))
     tool = config.LLVM_BUILD_TOOL
     run.sh("%s %s" % (tool, run.name))
     run.sh("%s %s %s" % (tool, run.name,
@@ -281,6 +283,16 @@ def llvm(run, config, libc):
         for lib in ["libc++", "libunwind"]:
             run.sh("cp %s/lib/%s/%s* %s/lib" % (run.name, triple, lib,
                                                 config.SYSROOT))
+
+
+def cmake_tools(config):
+    """The tools that CMake does not take from the environment."""
+    tools = {"AR": config.HOST_AR, "NM": config.HOST_NM,
+             "RANLIB": config.HOST_RANLIB, "STRIP": config.HOST_STRIP}
+    if config.LLVM_GENERATOR == "Ninja":
+        tools["MAKE_PROGRAM"] = config.NINJA
+    return ["-DCMAKE_%s=%s" % tool for tool in tools.items() if tool[1]] + [
+        "-DPython3_EXECUTABLE=" + config.PYTHON3]
 
 
 def merge_gcc_into_sysroot(run, config):
@@ -316,8 +328,8 @@ def openmp(run, config, triple):
     for kind, shared in [("openmp-shared", "On"), ("openmp-static", "Off")]:
         build = run.name + "/" + kind
         run.sh("mkdir " + build)
-        run.sh(join_flags("cmake -S%s/runtimes -B%s" % (config.LLVM_SRCDIR,
-                                                        build), [
+        run.sh(join_flags("%s -S%s/runtimes -B%s" % (
+            config.CMAKE, config.LLVM_SRCDIR, build), [
             '-G "%s"' % config.LLVM_GENERATOR,
             "-DLLVM_ENABLE_RUNTIMES=openmp",
             "-DLLVM_DEFAULT_TARGET_TRIPLE=" + triple,
@@ -348,8 +360,8 @@ def install_extensions(run, config, simulator, src):
     """Tell scripts/riscv-exec which extensions the simulator supports."""
     share = config.INSTALL_DIR + "/share/riscv-exec"
     run.sh("mkdir -p " + share)
-    run.sh("%s/scripts/riscv-exec/update-extensions %s %s "
-           "> %s/%s-extensions.txt" % (config.srcdir, simulator, src, share,
+    run.sh("%s %s/scripts/riscv-exec/update-extensions %s %s "
+           "> %s/%s-extensions.txt" % (config.PYTHON3, config.srcdir, simulator, src, share,
                                        simulator))
 
 
@@ -360,15 +372,18 @@ def qemu(run, config):
         "--target-list=" + config.QEMU_TARGETS,
         "--interp-prefix=" + config.INSTALL_DIR + "/sysroot",
         config.QEMU_EXTRA_CONFIGURE_FLAGS,
-        "--python=python3",
-    ])
+        "--python=" + config.PYTHON3,
+        "--ninja=" + config.NINJA,
+        '--host-cc="%s"' % config.BUILD_CC,
+    ], env=host_env(config))
     run.make_install("install")
     install_extensions(run, config, "qemu", config.QEMU_SRCDIR)
 
 
 def spike(run, config):
     run.new_dir()
-    run.configure(config.SPIKE_SRCDIR, ["--prefix=" + config.INSTALL_DIR])
+    run.configure(config.SPIKE_SRCDIR, ["--prefix=" + config.INSTALL_DIR],
+                  env=host_env(config))
     run.make_install("install")
     install_extensions(run, config, "spike", config.SPIKE_SRCDIR)
 
@@ -389,7 +404,8 @@ def pk(run, config, xlen, abi):
 
 def dejagnu(run, config):
     run.new_dir()
-    run.configure(config.DEJAGNU_SRCDIR, ["--prefix=" + config.INSTALL_DIR])
+    run.configure(config.DEJAGNU_SRCDIR, ["--prefix=" + config.INSTALL_DIR],
+                  env=host_env(config))
     run.make_install("install")
 
 

@@ -20,8 +20,9 @@ from configure.options import (Arguments, check_prefix,  # noqa: E402
 from configure.settings import configure  # noqa: E402
 
 # When these come from the environment, the command in config.mk has them.
-VARIABLES = ("CC", "CFLAGS", "CPPFLAGS", "LDFLAGS", "LIBS", "PYTHON3",
-             "GAWK", "GSED", "CURL", "WGET", "FTP")
+VARIABLES = ("CC", "CXX", "AR", "NM", "RANLIB", "STRIP", "CFLAGS", "CPPFLAGS",
+             "LDFLAGS", "LIBS", "CMAKE", "MESON", "NINJA", "PYTHON3", "GAWK",
+             "GSED", "CURL", "WGET", "FTP")
 
 # The user can also set these in the environment of make.
 CAN_CHANGE = ("SIM", "WITH_ARCH", "WITH_ABI", "WITH_TUNE", "WITH_ISA_SPEC",
@@ -36,7 +37,7 @@ include %s/scripts/build.mk
 # These go into PATH where awk and sed are not from GNU, such as on BSD.
 WRAPPER = """\
 #!/bin/sh
-exec ${%s:-%s} "$@"
+exec %s "$@"
 """
 
 
@@ -112,8 +113,8 @@ def run(script, args, arguments, log):
 
     host.say("writing config.mk and Makefile")
     for name in ("awk", "sed"):
-        write_file("scripts/wrapper/%s/%s" % (name, name), WRAPPER % (
-            name.upper(), settings[name.upper()]), 0o755)
+        write_file("scripts/wrapper/%s/%s" % (name, name), WRAPPER
+                   % settings[name.upper()], 0o755)
     write_file("Makefile", MAKEFILE % srcdir)
     # The last one, since make configures again if it is old.
     write_file("config.mk", text)
