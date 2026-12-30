@@ -59,6 +59,17 @@ class SectionTest(unittest.TestCase):
         self.check("[libc!=glibc]", "rv64gc", False)
         self.check("[libc=newlib]", "rv64gc", False, libc="newlib-nano")
 
+    def test_defaults_of_the_compiler(self):
+        config = Config("glibc", "unix", arch="rv64gc_zicond", abi="lp64d",
+                        pie=True)
+        self.assertTrue(Section("[ext=zicond abi=lp64d pie=yes]").applies(
+            config))
+        # The options of the target win.
+        config = Config("glibc", "sim/-march=rv32imac/-mabi=ilp32",
+                        arch="rv64gc", abi="lp64d")
+        self.assertTrue(Section("[xlen=32 abi=ilp32 ext!=d pie=no]").applies(
+            config))
+
     def test_target_without_abi(self):
         config = Config("glibc", "riscv-sim/-march=rv64gc")
         self.assertTrue(Section("[xlen=64]").applies(config))
@@ -73,7 +84,7 @@ class SectionTest(unittest.TestCase):
         self.assertTrue(section.expired("2027-07"))
 
     def test_bad_header(self):
-        for header in ("[libc=glbic]", "[xlen=128]", "[ext]", "[ext=]",
+        for header in ("[libc=glbic]", "[xlen=128]", "[pie=maybe]", "[ext]", "[ext=]",
                        "[ext=a,,b]", "[arch=rv64gc]", "[ext=v", "[] todo",
                        "[] until=2027", "[] until=2027-13", '[] reason="a'):
             with self.subTest(header), self.assertRaises(ValueError):
@@ -140,6 +151,22 @@ class ReportTest(unittest.TestCase):
             "[]\nFAIL: gdb.base/a.exp: x\n", tool="gdb", gdb=summary))
         self.check(1, "FAIL: gdb.base/a.exp: x", self.run_report(
             "[]\nFAIL: gdb.base/a.exp:\n", tool="gdb", gdb=summary))
+
+    def test_gdb_entry_for_a_file(self):
+        allow = "[]\nFAIL: gdb.base/a.exp\n"
+        self.check(0, "Summary of gdb", self.run_report(
+            allow, tool="gdb", gdb=TARGET + "FAIL: gdb.base/a.exp: x\n"
+            "FAIL: gdb.base/a.exp: y: z\n"))
+        self.check(1, "UNRESOLVED: gdb.base/a.exp: x", self.run_report(
+            allow, tool="gdb", gdb=TARGET + "UNRESOLVED: gdb.base/a.exp: x\n"))
+        self.check(1, "FAIL: gdb.base/aa.exp: x", self.run_report(
+            allow, tool="gdb", gdb=TARGET + "FAIL: gdb.base/aa.exp: x\n"))
+
+    def test_gdb_error_with_a_path(self):
+        self.check(0, "Summary of gdb", self.run_report(
+            "[]\nERROR: Undefined command \"source gdb.cp/a.py\".\n",
+            tool="gdb", gdb=TARGET + "PASS: gdb.cp/b.exp: x\nERROR: Undefined command "
+            "\"source /src/gdb/gdb/testsuite/gdb.cp/a.py\".\n"))
 
     def test_condition_for_each_target(self):
         code, output = self.run_report(

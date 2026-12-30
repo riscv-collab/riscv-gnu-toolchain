@@ -21,7 +21,8 @@ UNRESOLVED: gcc.target/riscv/rvv/foo.c
 A `[conditions]` line holds for all results below it, up to the next one. Copy
 the results from the output of `report.py`. For GCC, the test name is enough: it
 covers all results of that test with the same status. For the other tools, the
-whole line must match.
+whole line must match, but for GDB, `FAIL: gdb.reverse/until-reverse.exp`
+covers all failures of that file.
 
 A test can be in several sections. One that applies is enough.
 
@@ -33,6 +34,7 @@ A test can be in several sections. One that applies is enough.
 | `xlen`    | `32`, `64` |
 | `abi`     | such as `lp64d` |
 | `ext`     | an extension in `-march` |
+| `pie`     | `yes` if the compiler makes PIE by default, or `no` |
 
 All conditions of a section must hold. A comma means "or", and `!=` means "none
 of these":
@@ -48,6 +50,8 @@ of these":
 - Profiles such as `rva23u64` are expanded, and so is `g`. Other implied
   extensions are not: `[ext=zve64d]` does not apply to `rv64gcv`. Write
   `[ext=v,zve64d]` for both.
+- With `--enable-native`, `libc` is `glibc`, and the other values are the
+  defaults of the compiler.
 - `newlib` does not include `newlib-nano`.
 
 ## Notes

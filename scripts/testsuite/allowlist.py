@@ -16,7 +16,7 @@ from riscv_exec.errors import Error as ArchError  # noqa: E402
 
 LIBCS = {"glibc", "musl", "newlib", "newlib-nano", "picolibc", "uclibc"}
 HEADER = re.compile(r"\[([^]]*)\](.*)")
-CONDITION = re.compile(r"(libc|xlen|abi|ext)(!?=)([a-z0-9,-]+)$")
+CONDITION = re.compile(r"(libc|xlen|abi|ext|pie)(!?=)([a-z0-9,-]+)$")
 UNTIL = re.compile(r"\d{4}-(0[1-9]|1[0-2])$")
 
 
@@ -27,10 +27,13 @@ class AllowlistError(Exception):
 class Config:
     """What the conditions of an allowlist are checked against."""
 
-    def __init__(self, libc, target):
+    def __init__(self, libc, target, arch=None, abi=None, pie=False):
         """TARGET is the DejaGnu name, such as board/-march=rv64gc/-mabi=lp64d.
+
+        ARCH, ABI and PIE are the defaults of the compiler.
         """
-        options = dict(part.split("=", 1) for part in target.split("/")
+        options = {"-march": arch, "-mabi": abi} if arch else {}
+        options.update(part.split("=", 1) for part in target.split("/")
                        if "=" in part)
         if "-march" not in options:
             raise AllowlistError("target '%s' has no -march" % target)
@@ -46,6 +49,7 @@ class Config:
             "xlen": {str(parsed.xlen)},
             "abi": {options.get("-mabi")},
             "ext": {parsed.base, *parsed.extensions},
+            "pie": {"yes" if pie else "no"},
         }
 
 
@@ -80,7 +84,8 @@ class Section:
             raise ValueError("bad condition '%s'" % text)
         key, operator, values = match.groups()
         values = set(values.split(","))
-        known = {"libc": LIBCS, "xlen": {"32", "64"}}.get(key, values)
+        known = {"libc": LIBCS, "xlen": {"32", "64"},
+                 "pie": {"yes", "no"}}.get(key, values)
         if "" in values or not values <= known:
             raise ValueError("bad value in '%s'" % text)
         return key, operator == "=", values
@@ -119,7 +124,8 @@ def read_allowlist(path):
 
 
 def first_word(name):
-    return name.split(" ", 1)[0]
+    """The test file.  Results of GDB have a colon after it."""
+    return name.split(" ", 1)[0].rstrip(":")
 
 
 class Matcher:
@@ -127,6 +133,7 @@ class Matcher:
 
     With PREFIX, an entry covers all results of a test that start with it:
     "FAIL: a.c" covers "FAIL: a.c execution test", but not "FAIL: a.cc".
+    Without it, only the name of an .exp file covers all results of the file.
     """
 
     def __init__(self, sections, prefix):
@@ -141,4 +148,6 @@ class Matcher:
         """Return the entries for the test NAME, with any status."""
         return [entry for entry in self.entries.get(first_word(name), [])
                 if name == entry[2]
-                or (self.prefix and name.startswith(entry[2]))]
+                or (self.prefix and name.startswith(entry[2]))
+                or (entry[2].endswith(".exp")
+                    and name.startswith(entry[2] + ": "))]

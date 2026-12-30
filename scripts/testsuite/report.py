@@ -9,6 +9,7 @@ no test ran, and 2 if the results cannot be checked.
 import argparse
 import sys
 from datetime import date
+from functools import partial
 from pathlib import Path
 
 from allowlist import (LIBCS, AllowlistError, Config, Matcher, first_word,
@@ -92,8 +93,11 @@ def print_summary(tool, table):
         print(" | ".join(cells) + " | " + target)
 
 
-def report(tool, libc, targets, sections):
-    """Print the report, and tell if there is nothing unexpected."""
+def report(tool, targets, sections, config_for):
+    """Print the report, and tell if there is nothing unexpected.
+
+    CONFIG_FOR makes a Config from the name of a target.
+    """
     table = {}
     active = []
     used = set()
@@ -103,7 +107,7 @@ def report(tool, libc, targets, sections):
         # Errors outside of any target: the tests did not start.
         applicable = []
         if target:
-            config = Config(libc, target)
+            config = config_for(target)
             applicable = [s for s in sections if s.applies(config)]
         active += applicable
         # A GCC test gives several results, and one entry covers them all.
@@ -138,13 +142,21 @@ def main():
     parser.add_argument("paths", metavar="PATH", nargs="+")
     parser.add_argument("--allowlist", type=Path, metavar="FILE",
                         help="use FILE, not test/allowlist/<tool>.txt")
+    parser.add_argument("--arch", help="the default -march of the compiler, "
+                        "for targets without one")
+    parser.add_argument("--abi", help="the default -mabi, used with --arch")
+    parser.add_argument("--default-pie", action="store_true",
+                        help="the compiler makes PIE by default")
     args = parser.parse_args()
     path = args.allowlist or ALLOWLIST / (args.tool + ".txt")
     try:
         sections = []
         if args.allowlist or path.exists():
             sections = read_allowlist(path)
-        passed = report(args.tool, args.libc, load(args.paths), sections)
+        passed = report(
+            args.tool, load(args.paths), sections,
+            partial(Config, args.libc, arch=args.arch, abi=args.abi,
+                    pie=args.default_pie))
     except (AllowlistError, SumError) as error:
         print("error: %s" % error, file=sys.stderr)
         return 2

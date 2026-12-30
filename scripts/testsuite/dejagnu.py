@@ -14,6 +14,8 @@ RESULT = re.compile("(%s): +(.*)" % "|".join(UNEXPECTED | NOT_RUN | EXPECTED))
 TOOL = re.compile(r"\s+=== (\S+) tests ===$")
 # DejaGnu adds the bug number to a name only for some results.
 BUG_NUMBER = re.compile(r"\s*\t\(PRMS:? .*\)$")
+# The errors of GDB can hold the path of a file in its source tree.
+TESTSUITE_DIR = re.compile(r"/\S*/gdb/testsuite/")
 
 # The parallel gdb tests leave one .sum file for each test in these, next to
 # the merged gdb.sum.
@@ -27,7 +29,8 @@ class SumError(Exception):
 def parse_result(line):
     """Return (status, test name), or None if LINE is not a result."""
     match = RESULT.match(line)
-    return match and (match.group(1), BUG_NUMBER.sub("", match.group(2)))
+    return match and (match.group(1), TESTSUITE_DIR.sub(
+        "", BUG_NUMBER.sub("", match.group(2))))
 
 
 def read_sum(path):
