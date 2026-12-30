@@ -108,6 +108,36 @@ example, `rva20u64`, `rva22u64`, `rva23u64`, and `rva23u64_zacas` default to
 ### Installation (Newlib/Linux multilib)
 Note: If you're planning to use an external library that replaces part of newlib (for example `libgloss-htif`), [read the FAQ](#ensuring-code-model-consistency).
 
+### Configuration files
+
+A long `configure` command is easier to read and to keep as a file:
+
+    // toolchain.json5
+    {
+      target: "linux",
+      prefix: "/opt/riscv",
+      arch: ["rv64gcv", "zba", "zbb", "zbs"],
+      languages: ["c", "c++"],
+      enable_gdb: false,
+      src: { gcc: "~/gcc" },
+    }
+
+`configure-tui` turns it into options of `configure`:
+
+    ./configure-tui toolchain.json5 --print     # only show the command
+    ./configure-tui toolchain.json5 --run       # run configure
+    ./configure-tui toolchain.json5 --run --with-arch=rv64gc
+
+The names are those of the options, without `--with-` and with `_` for `-`.
+Options on the command line win over the file, and paths in the file are
+relative to it. A later change to the file does nothing until you run
+`configure-tui` again.
+
+To make a file from options, or from a build directory:
+
+    ./configure-tui --enable-linux --with-arch=rv64gcv --save toolchain.json5
+    ./configure-tui path/to/build --save toolchain.json5
+
 ### Host tools from pixi
 
 On Linux (x86-64 and AArch64), [pixi](https://pixi.sh) can provide the host

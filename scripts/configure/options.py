@@ -223,7 +223,7 @@ class Arguments:
     def __init__(self, args):
         self.values = {}
         self.variables = OrderedDict()
-        self.prefix = "/usr/local"
+        self.prefix = None
         self.help = self.version = self.quiet = False
         unknown = []
         args = list(args)
@@ -290,6 +290,7 @@ def _unknown(arg):
 
 def check_prefix(prefix):
     """Return the prefix without slashes at its end."""
+    prefix = prefix or "/usr/local"
     if not os.path.isabs(prefix):
         raise Error("--prefix must be an absolute path, not \"%s\"" % prefix)
     return prefix.rstrip("/") or "/"

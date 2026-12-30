@@ -70,7 +70,7 @@ def command_line(script, args):
 
 def config_mk(command, settings):
     """Return the settings as variables of make."""
-    # build.mk reads the command from the second line.
+    # build.mk and configure-tui read the command from the second line.
     lines = ["# Written by this command. Run configure again to change this.",
              "# " + command, ""]
     for name, value in settings.items():
