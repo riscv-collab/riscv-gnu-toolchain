@@ -117,8 +117,8 @@ def gdb(run, config, libc):
 
 def get_prerequisites(run, config):
     """Let GCC build its own GMP, MPFR, MPC and ISL."""
-    run.sh("cd %s && if test -f contrib/download_prerequisites; then "
-           "./contrib/download_prerequisites; fi" % config.GCC_SRCDIR)
+    run.setup("cd %s && if test -f contrib/download_prerequisites; then "
+              "./contrib/download_prerequisites; fi" % config.GCC_SRCDIR)
 
 
 def get_host_prerequisites(run, config):
@@ -333,7 +333,7 @@ def llvm(run, config, libc):
         merge_gcc_into_sysroot(run, config)
     run.new_dir()
     if libc.linux:
-        run.sh("cd %s && ln -f -s %s sysroot" % (run.name, config.SYSROOT))
+        run.setup("cd %s && ln -f -s %s sysroot" % (run.name, config.SYSROOT))
         flags = llvm_linux_flags(config, libc, triple)
     else:
         flags = ['-DLLVM_ENABLE_PROJECTS="llvm;clang;lld"']
@@ -427,8 +427,8 @@ def openmp(run, config, triple):
     """Build libomp twice, as a shared and as a static library."""
     for kind, shared in [("openmp-shared", "On"), ("openmp-static", "Off")]:
         build = run.name + "/" + kind
-        run.sh("mkdir " + build)
-        run.sh(join_flags("%s -S%s/runtimes -B%s" % (
+        run.setup("mkdir " + build)
+        run.setup(join_flags("%s -S%s/runtimes -B%s" % (
             config.CMAKE, config.LLVM_SRCDIR, build), [
             '-G "%s"' % config.LLVM_GENERATOR,
             "-DLLVM_ENABLE_RUNTIMES=openmp",

@@ -62,6 +62,52 @@ class SourceDateTest(ConfigureTest):
         self.run_in_dir("make", "-q", *stamps)
 
 
+class RebuildTest(ConfigureTest):
+    def rebuild(self, component):
+        run = subprocess.run(["make", "rebuild-" + component],
+                             cwd=str(self.dir), stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, universal_newlines=True)
+        return run.returncode, run.stdout
+
+    def test_not_built(self):
+        self.configure("--disable-gdb")
+        status, out = self.rebuild("gdb")
+        self.assertNotEqual(status, 0)
+        self.assertIn("This configuration does not build gdb", out)
+        status, out = self.rebuild("gcc")
+        self.assertNotEqual(status, 0)
+        self.assertIn("build-gcc-newlib-stage2 was not built here yet", out)
+
+    def test_copied_qemu(self):
+        old = self.dir.parent / "old"
+        gcc = old / "bin/riscv64-unknown-elf-gcc"
+        extensions = old / "share/riscv-exec/qemu-extensions.txt"
+        for path in [gcc, old / "bin/qemu-riscv64", extensions]:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(FAKE_GCC)
+            path.chmod(0o755)
+        self.configure("--with-prebuilt-toolchain=../old",
+                       "--with-components=gcc")
+        status, out = self.rebuild("qemu")
+        self.assertNotEqual(status, 0)
+        self.assertIn("This configuration does not build qemu", out)
+
+    def test_later_steps_do_not_run(self):
+        self.configure()
+        stamp = self.dir / "stamps/build-binutils-newlib"
+        stamp.parent.mkdir()
+        stamp.touch()
+        os.utime(str(stamp), (1000, 1000))
+        build = self.dir / stamp.name
+        build.mkdir()
+        (build / "Makefile").write_text("all install:; @echo run $@\n")
+        status, out = self.rebuild("binutils")
+        self.assertEqual(status, 0, out)
+        self.assertIn("run all", out)
+        self.assertIn("run install", out)
+        self.assertEqual(stamp.stat().st_mtime, 1000)
+
+
 class ListBuildDirsTest(ConfigureTest):
     def list_dirs(self, *options):
         self.configure(*options)

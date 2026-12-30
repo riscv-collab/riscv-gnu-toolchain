@@ -28,13 +28,15 @@ def join_flags(command, flags):
 
 
 class Runner:
-    """Runs commands for the step NAME, whose build directory is NAME too."""
+    """Runs commands for the step NAME, whose build directory is NAME too.
+    With REBUILD, use the build directory as it is: do not set it up again."""
 
-    def __init__(self, name, make, environ):
+    def __init__(self, name, make, environ, rebuild=False):
         options = make_options(environ)
         self.name = name
         self.dry_run = "n" in options
         self.silent = "s" in options and not self.dry_run
+        self.rebuild = rebuild
         self._make = make
         self._env = {k: v for k, v in environ.items()
                      if not k.startswith(PREFIX)}
@@ -61,18 +63,25 @@ class Runner:
         if status:
             raise StepError(status if status > 0 else 128 - status)
 
+    def setup(self, command):
+        """Run a command that only a new build directory needs."""
+        if not self.rebuild:
+            self.sh(command)
+
     def new_dir(self):
         """Start with an empty build directory."""
-        self.sh("rm -rf %s && mkdir %s" % (self.name, self.name))
+        self.setup("rm -rf %s && mkdir %s" % (self.name, self.name))
 
     def configure(self, src, flags, env=""):
         """Run SRC/configure in the build directory.  FLAGS and ENV are shell
         text; empty flags are left out."""
         command = (env + " " + src + "/configure").strip()
-        self.sh("cd %s && %s" % (self.name, join_flags(command, flags)))
+        self.setup("cd %s && %s" % (self.name, join_flags(command, flags)))
 
     def write(self, name, text):
-        """Write a file in the build directory."""
+        """Write a file in a new build directory."""
+        if self.rebuild:
+            return
         path = Path(self.name, name)
         if not self.silent:
             print("write %s:\n%s" % (path, text), flush=True)
@@ -82,7 +91,7 @@ class Runner:
     def cmake(self, cmake, src, flags, env=""):
         """Run CMAKE for SRC in the build directory."""
         command = (env + " " + cmake + " " + src).strip()
-        self.sh("cd %s && %s" % (self.name, join_flags(command, flags)))
+        self.setup("cd %s && %s" % (self.name, join_flags(command, flags)))
 
     def make(self, *args, prefix=""):
         """Run make in the build directory."""
@@ -112,4 +121,24 @@ def run_step(stamp, step, make, environ):
             return 0
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.touch()
+    return 0
+
+
+def rebuild_step(stamp, step, make, environ):
+    """Run STEP(runner) again in its build directory.  Return the exit status.
+    The stamp keeps its date, so that make does not run the later steps."""
+    options = make_options(environ)
+    if "q" in options:
+        return 1
+    if "t" in options:
+        return 0
+    stamp = Path(stamp)
+    if not stamp.exists():
+        print("%s was not built here yet" % stamp.name, file=sys.stderr)
+        return 1
+    try:
+        step(Runner(stamp.name, make, environ, rebuild=True))
+    except StepError as error:
+        print("%s: %s" % (stamp.name, error), file=sys.stderr)
+        return error.status
     return 0
