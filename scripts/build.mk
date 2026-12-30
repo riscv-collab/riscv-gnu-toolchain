@@ -297,6 +297,13 @@ $(NO_TEST_SUPPORT):
 	      "only for newlib and linux" >&2; exit 1
 endif
 
+# Add --fallback-arch to the simulator options of each target board. Some ld
+# tests run programs without section headers, which have no arch attribute.
+comma := ,
+with_fallback_arch = $(foreach board,$(1),$(board)$(patsubst \
+	-march=%,/gdb:sim$(comma)options=--fallback-arch=%, \
+	$(filter -march=%,$(subst /, ,$(board)))))
+
 .PHONY: build-sim
 ifeq ($(SIM),qemu)
 SIM_PATH:=$(srcdir)/scripts/wrapper/qemu
@@ -324,6 +331,7 @@ ifeq ($(SIM),gdb)
 # Using gdb simulator.
 SIM_PATH:=$(INSTALL_DIR)/bin
 SIM_PREPARE:=
+with_fallback_arch = $(1)
 SMOKE_RUN = $(INSTALL_DIR)/bin/$(NEWLIB_TUPLE)-run
 else
 $(error "Only support SIM=spike, SIM=gdb or SIM=qemu (default).")
@@ -742,15 +750,15 @@ stamps/check-dhrystone-linux-%: \
 	$(SIM_PREPARE) $(srcdir)/test/benchmarks/dhrystone/check -march=$($@_ARCH) -mabi=$($@_ABI) -cc=riscv$(XLEN)-unknown-elf-gcc -objdump=riscv$(XLEN)-unknown-elf-objdump -sim=riscv$($@_XLEN)-unknown-elf-run -out=$@ $(filter %.c,$^) || true
 
 stamps/check-binutils-newlib: stamps/build-gcc-newlib-stage2 $(SIM_STAMP) $(DEJAGNU_STAMP)
-	$(SIM_PREPARE) $(MAKE) -C build-binutils-newlib check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(NEWLIB_TARGET_BOARDS)'" || true
+	$(SIM_PREPARE) $(MAKE) -C build-binutils-newlib check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(call with_fallback_arch,$(NEWLIB_TARGET_BOARDS))'" || true
 	date > $@
 
 stamps/check-binutils-newlib-nano: stamps/build-gcc-newlib-stage2 $(SIM_STAMP) $(DEJAGNU_STAMP)
-	$(SIM_PREPARE) $(MAKE) -C build-binutils-newlib check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(NEWLIB_NANO_TARGET_BOARDS)'" || true
+	$(SIM_PREPARE) $(MAKE) -C build-binutils-newlib check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(call with_fallback_arch,$(NEWLIB_NANO_TARGET_BOARDS))'" || true
 	date > $@
 
 stamps/check-binutils-linux: stamps/build-gcc-linux-stage2 $(SIM_STAMP) $(DEJAGNU_STAMP)
-	$(SIM_PREPARE) $(MAKE) -C build-binutils-linux check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(GLIBC_TARGET_BOARDS)'" || true
+	$(SIM_PREPARE) $(MAKE) -C build-binutils-linux check-binutils check-gas check-ld -k "RUNTESTFLAGS=--target_board='$(call with_fallback_arch,$(GLIBC_TARGET_BOARDS))'" || true
 	date > $@
 
 stamps/check-gdb-newlib: stamps/build-gcc-newlib-stage2 stamps/build-gdb-newlib $(SIM_STAMP) $(DEJAGNU_STAMP)

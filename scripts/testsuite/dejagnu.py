@@ -11,6 +11,8 @@ NOT_RUN = {"UNSUPPORTED", "UNTESTED"}
 EXPECTED = {"PASS", "XFAIL", "KFAIL"}
 
 RESULT = re.compile("(%s): +(.*)" % "|".join(UNEXPECTED | NOT_RUN | EXPECTED))
+# Settings of the board in a target name do not change what is tested.
+BOARD_SETTING = re.compile(r"/gdb:[^/=]*=[^/]*")
 TOOL = re.compile(r"\s+=== (\S+) tests ===$")
 # DejaGnu adds the bug number to a name only for some results.
 BUG_NUMBER = re.compile(r"\s*\t\(PRMS:? .*\)$")
@@ -45,7 +47,8 @@ def read_sum(path):
             if result:
                 results.append(result)
             elif line.startswith("Running target "):
-                results = targets.setdefault(line.split(" ", 2)[2], [])
+                target = BOARD_SETTING.sub("", line.split(" ", 2)[2])
+                results = targets.setdefault(target, [])
                 # Errors before the first target, such as a broken board file.
                 results += early
                 early = []

@@ -55,6 +55,13 @@ class CompareTest(unittest.TestCase):
         lines = ["PASS: a.c", "FAIL: b.c", "XFAIL: c.c", "UNSUPPORTED: d.c"]
         self.check(lines, lines, 0, "Total: 1 still failing\n")
 
+    def test_board_settings_are_not_part_of_the_target(self):
+        board = RV64 + "/gdb:sim,options=--fallback-arch=rv64gc"
+        self.check(sum_text("PASS: a.c"),
+                   sum_text("FAIL: a.c", target=board), 1, "a.c")
+        self.check(sum_text("PASS: a.c"),
+                   sum_text("PASS: a.c", target=board), 0)
+
     def test_new_failures(self):
         for status in ("FAIL", "UNRESOLVED", "XPASS", "KPASS", "ERROR"):
             with self.subTest(status):

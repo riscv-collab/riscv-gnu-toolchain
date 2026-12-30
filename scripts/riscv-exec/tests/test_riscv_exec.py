@@ -188,6 +188,7 @@ class RunTest(unittest.TestCase):
         self.assertIn("vlen=512,",
                       self.cpu("rv64i_v", "--arch=rv64iv_zvl512b"))
         self.assertEqual(self.cpu("rv64i", "--arch=rv64im"), "rv64i,m=true")
+        self.assertEqual(self.cpu("rv64i", "--fallback-arch=rv64im"), "rv64i")
         self.assertEqual(self.cpu("rv64i", "--cpu=max"), "max")
 
     def test_no_attribute(self):
@@ -198,6 +199,7 @@ class RunTest(unittest.TestCase):
         self.assertEqual(result.stdout, "")
         self.assertIn("no arch attribute, use --arch", result.stderr)
         for option, cpu in (("--arch=rv64im", "rv64i,m=true"),
+                            ("--fallback-arch=rv64im", "rv64i,m=true"),
                             ("--cpu=max", "max")):
             result = self.run_exec(option, program)
             self.assertIn("-cpu\n%s\n" % cpu, result.stdout)

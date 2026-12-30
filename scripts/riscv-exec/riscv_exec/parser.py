@@ -67,6 +67,8 @@ def parse(argv, options):
     add("--simulator-dir", metavar="DIR",
         help="where QEMU or spike is (default: search PATH)")
     add("--arch", help="use this arch string or profile, not the ELF one")
+    add("--fallback-arch", metavar="ARCH",
+        help="use this arch string or profile if the ELF file has none")
     add("--no-zicclsm", dest="zicclsm", action="store_false",
         help="do not add Zicclsm (misaligned accesses) to the arch string")
     add("--cpu", help="use this QEMU -cpu or spike --isa value as it is")

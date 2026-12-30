@@ -16,7 +16,8 @@ kernel, or directly on a RISC-V host. It needs only Python 3.
 The CPU has the extensions in the ELF arch attribute of the program, or in
 `--arch`, and Zicclsm unless `--no-zicclsm` is given. If the simulator does not
 support one of them, `riscv-exec` warns and runs the program without it, or
-fails with `--strict`.
+fails with `--strict`. A program without the attribute is an error, unless
+`--arch` or `--fallback-arch` is given.
 
 `make build-sim` installs the list of supported extensions with the simulator.
 Without that list, the copy in `riscv_exec/` is used. Update the copy with

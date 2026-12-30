@@ -20,6 +20,7 @@ class Options:
         self.backend = backend
         self.simulator_dir = os.environ.get("RISCV_EXEC_SIMULATOR_DIR")
         self.arch = None
+        self.fallback_arch = None
         self.zicclsm = True
         self.cpu = None
         self.sysroot = None
@@ -92,7 +93,7 @@ def build_command(command, options):
             return host_command(command, options)
         raise
 
-    arch = options.arch or elf.arch
+    arch = options.arch or elf.arch or options.fallback_arch
     program_isa = None
     if arch:
         program_isa = isa.parse(arch)
