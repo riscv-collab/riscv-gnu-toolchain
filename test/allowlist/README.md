@@ -42,3 +42,6 @@ naming rule of allowlist file as below:
     - newlib.rv32.m.log
     - newlib.m.ilp32.log
     - newlib.rv32.m.ilp32.log
+
+`multilib/cmodel.txt` is different: it lists the code models that the multilib
+toolchain cannot be built with, and CI leaves them out of the build.
