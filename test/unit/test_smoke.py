@@ -50,6 +50,11 @@ class SmokeTest(unittest.TestCase):
         self.assertIn("PASS: default static thread.c\n", output)
         self.assertIn("linux: 6 PASS\n", output)
 
+    def test_native(self):
+        status, output = self.smoke("native", bad="-static ")
+        self.assertEqual(status, 0, output)
+        self.assertIn("native: 6 PASS\n", output)
+
     def test_every_multilib(self):
         status, output = self.smoke(
             "linux", ".;\\nlib32/ilp32;@march=rv32imac@mabi=ilp32\\n")
