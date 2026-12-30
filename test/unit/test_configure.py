@@ -1,0 +1,86 @@
+"""Unit tests for configure and for what the Makefile tells other scripts."""
+
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+FAKE_GCC = """#!/bin/sh
+echo "Configured with: /x/configure --with-arch=rv64gc --with-abi=lp64d" >&2
+"""
+
+
+class ConfigureTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name, "build")
+        self.dir.mkdir()
+
+    def run_in_dir(self, *command):
+        run = subprocess.run(command, cwd=str(self.dir),
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             universal_newlines=True)
+        self.assertEqual(run.returncode, 0, run.stdout)
+        return run.stdout
+
+    def configure(self, *options):
+        self.run_in_dir(str(ROOT / "configure"), "--prefix=%s/i" % self.dir,
+                        "--with-host-libs=system", *options)
+
+
+class PrebuiltDejagnuTest(ConfigureTest):
+    def test_arguments(self):
+        runtest = self.dir.parent / "tools/bin/runtest"
+        runtest.parent.mkdir(parents=True)
+        runtest.write_text('#!/bin/sh\nprintf "<%s>" "$0" "$@"\n')
+        runtest.chmod(0o755)
+        self.configure("--with-prebuilt-dejagnu=../tools")
+        self.assertEqual(
+            self.run_in_dir("prebuilt-dejagnu/runtest", "--tool", "a b"),
+            "<%s><--tool><a b>" % runtest.resolve())
+
+
+class ListBuildDirsTest(ConfigureTest):
+    def list_dirs(self, *options):
+        self.configure(*options)
+        return self.run_in_dir("make", "-s", "--no-print-directory",
+                               "list-build-dirs").splitlines()
+
+    def test_linux(self):
+        self.assertEqual(self.list_dirs("--enable-linux"), [
+            "binutils linux build-binutils-linux",
+            "gcc linux build-gcc-linux-stage2",
+            "libc linux build-glibc-linux-rv64gc-lp64d",
+            "gdb linux build-gdb-linux"])
+
+    def test_newlib(self):
+        self.assertEqual(self.list_dirs("--disable-gdb"), [
+            "binutils newlib build-binutils-newlib",
+            "gcc newlib build-gcc-newlib-stage2",
+            "libc newlib build-newlib",
+            "libc newlib build-newlib-nano"])
+
+    def test_picolibc(self):
+        self.assertEqual(self.list_dirs("--enable-picolibc"), [
+            "binutils picolibc build-binutils-newlib",
+            "gcc picolibc build-gcc-picolibc-stage2",
+            "libc picolibc build-picolibc",
+            "gdb picolibc build-gdb-newlib"])
+
+    def test_only_what_is_built(self):
+        gcc = self.dir.parent / "old/bin/riscv64-unknown-linux-gnu-gcc"
+        gcc.parent.mkdir(parents=True)
+        gcc.write_text(FAKE_GCC)
+        gcc.chmod(0o755)
+        self.assertEqual(self.list_dirs(
+            "--enable-linux", "--with-prebuilt-toolchain=../old",
+            "--with-components=gcc,libc"), [
+                "gcc linux build-gcc-linux-stage2",
+                "libc linux build-glibc-linux-rv64gc-lp64d"])
+
+
+if __name__ == "__main__":
+    unittest.main()
