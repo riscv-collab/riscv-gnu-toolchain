@@ -86,6 +86,7 @@ class AbiTest(unittest.TestCase):
                 ("rv64imaf", "lp64f"), ("rv64i", "lp64"),
                 ("rv32emac", "ilp32e"), ("rv32g", "ilp32d"),
                 ("rv32imafc", "ilp32f"), ("rv32imac", "ilp32"),
+                ("rv64imac_zicond", "lp64"), ("rv32i_m_a_f_d", "ilp32d"),
                 ("rva23u64_zacas", "lp64d"), ("rvb23s64", "lp64d"),
                 ("rvi20u64", "lp64"), ("rvi20u32", "ilp32")]:
             with self.subTest(arch):

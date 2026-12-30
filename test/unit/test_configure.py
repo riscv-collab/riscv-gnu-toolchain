@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -55,6 +56,28 @@ class PrebuiltDejagnuTest(ConfigureTest):
         self.assertEqual(
             self.run_in_dir("prebuilt-dejagnu/runtest", "--tool", "a b"),
             "<%s><--tool><a b>" % runtest.resolve())
+
+
+class ArchTest(ConfigureTest):
+    def results(self, *all_options):
+        """Return the arch, the ABI and the tune option for each."""
+        def run(options):
+            with tempfile.TemporaryDirectory(dir=str(self.dir)) as build:
+                subprocess.run([str(ROOT / "configure"), *options], cwd=build,
+                               stdout=subprocess.PIPE, check=True)
+                text = Path(build, "config.mk").read_text()
+            return " ".join(re.findall(
+                r"^WITH_(?:ARCH|ABI|TUNE) \?= --with-\w+=(.*)", text, re.M))
+        with ThreadPoolExecutor(8) as pool:
+            return list(pool.map(run, all_options))
+
+    def test_default_abi(self):
+        cases = [("rv64imac_zicond", "lp64"), ("rv32imc_zbkb_xfd", "ilp32"),
+                 ("rv64gc_zba", "lp64d"), ("rv32i_m_a_f_d", "ilp32d"),
+                 ("rva23u64_zvkng", "lp64d")]
+        self.assertEqual(
+            self.results(*(["--with-arch=" + arch] for arch, _ in cases)),
+            [" ".join(case) for case in cases])
 
 
 class LongArchTest(ConfigureTest):

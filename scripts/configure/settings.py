@@ -60,11 +60,13 @@ def default_abi(arch):
         return "lp64"
     if re.match(r"rv[ab].*[us]64$", base):
         return "lp64d"
+    # Only the single letters count: zicond has a d too.
+    letters = re.sub("_[zsx][^_]*", "", arch)
     for pattern, abi in (("rv64(g|.*d)", "lp64d"), ("rv64.*f", "lp64f"),
                          ("rv64", "lp64"), ("rv32e", "ilp32e"),
                          ("rv32(g|.*d)", "ilp32d"), ("rv32.*f", "ilp32f"),
                          ("rv32", "ilp32")):
-        if re.search(pattern, arch):
+        if re.search(pattern, letters):
             return abi
     raise Error("unknown arch: " + arch)
 
