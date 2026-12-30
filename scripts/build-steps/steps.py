@@ -313,7 +313,7 @@ def merge_gcc_into_sysroot(run, config):
     Without the sysroot it does not find features.h, and without the GCC
     install directory it does not find libgcc.  So link one into the other."""
     run.sh("mkdir -p %s/lib/" % config.SYSROOT)
-    run.sh("ln -s -f ../../lib/gcc %s/lib/gcc" % config.SYSROOT)
+    run.sh("ln -s -f -n ../../lib/gcc %s/lib/gcc" % config.SYSROOT)
 
 
 def llvm_linux_flags(config, libc, triple):
