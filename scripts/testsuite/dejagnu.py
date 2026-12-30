@@ -24,6 +24,12 @@ class SumError(Exception):
     """The .sum files cannot be used."""
 
 
+def parse_result(line):
+    """Return (status, test name), or None if LINE is not a result."""
+    match = RESULT.match(line)
+    return match and (match.group(1), BUG_NUMBER.sub("", match.group(2)))
+
+
 def read_sum(path):
     """Return the tool, and {target: [(status, test name)]} in file order."""
     tool = path.stem
@@ -32,10 +38,9 @@ def read_sum(path):
     with open(path, encoding="utf-8", errors="backslashreplace") as file:
         for line in file:
             line = line.rstrip()
-            match = RESULT.match(line)
-            if match:
-                status, name = match.groups()
-                results.append((status, BUG_NUMBER.sub("", name)))
+            result = parse_result(line)
+            if result:
+                results.append(result)
             elif line.startswith("Running target "):
                 results = targets.setdefault(line.split(" ", 2)[2], [])
                 # Errors before the first target, such as a broken board file.
