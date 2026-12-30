@@ -6,12 +6,12 @@ import re
 import shutil
 from collections import OrderedDict
 
-from .defaults import use_prebuilt
+from .defaults import use_native, use_prebuilt
 from .errors import Error
 from .options import OPTIONS
 
 # When more than one is enabled, the first one in this list counts.
-TARGETS = ("linux", "musl", "uclibc", "picolibc", "newlib")
+TARGETS = ("native", "linux", "musl", "uclibc", "picolibc", "newlib")
 
 STANDARD_MULTILIBS = {
     "GLIBC": "rv32imac-ilp32 rv32gc-ilp32d rv64imac-lp64 rv64gc-lp64d",
@@ -104,7 +104,9 @@ def target_settings(options, target, prebuilt_abi):
     abi = options.get("with_abi") or default_abi(arch)
     check_abi(arch, abi)
     endian = options.text("with_endian", "little")
-    cmodel = options.text("with_cmodel", "medlow")
+    # A native GCC has the default of GCC.
+    cmodel = options.text("with_cmodel",
+                          "" if target == "native" else "medlow")
     tune = options.text("with_tune")
     isa_spec = options.text("with_isa_spec", "20191213")
 
@@ -131,7 +133,7 @@ def target_settings(options, target, prebuilt_abi):
         ("ENDIAN", endian),
         ("CMODEL", cmodel),
         ("GCC_WITH_SPECS", "--with-specs='%%{!mcmodel*:-mcmodel=%s}'"
-                           % cmodel),
+                           % cmodel if cmodel else ""),
         ("TARGET_CFLAGS", options.text("with_target_cflags")),
         ("TARGET_CXXFLAGS", options.text("with_target_cxxflags")),
         ("MULTILIB_FLAGS", "--enable-multilib" if multilib or generator
@@ -157,6 +159,8 @@ def component_settings(options, target):
     qemu_targets = "riscv64-linux-user,riscv32-linux-user"
     if options.is_on("enable_qemu_system"):
         qemu_targets += ",riscv64-softmmu,riscv32-softmmu"
+    if options.is_on("enable_bootstrap") and target != "native":
+        raise Error("--enable-bootstrap needs --enable-native")
     host = options.text("with_host")
     guile = options.get("with_guile")
 
@@ -169,6 +173,7 @@ def component_settings(options, target):
         ("ENABLED_LANGUAGES", options.text("with_languages")),
         ("ENABLE_LIBSANITIZER", options.argument("enable_libsanitizer", "no")),
         ("ENABLE_DEFAULT_PIE", options.argument("enable_default_pie", "no")),
+        ("ENABLE_BOOTSTRAP", options.argument("enable_bootstrap", "no")),
         ("GCC_CHECKING_FLAGS", checking),
         ("WITH_SYSTEM_ZLIB", options.argument("with_system_zlib", "yes")),
         ("WITH_GUILE", "--with-guile=" + guile if guile else ""),
@@ -324,10 +329,17 @@ def configure(options, host, srcdir, prefix):
         raise Error("--with-arch needs an ISA string or a profile")
     target = next((name for name in TARGETS
                    if options.is_on("enable_" + name)), "newlib")
-    prebuilt, components, prebuilt_abi = use_prebuilt(options, host, target,
-                                                      prefix)
+    prebuilt = prebuilt_abi = ""
+    native_tools = ["", ""]
+    if target == "native":
+        components, native_tools = use_native(options, host)
+    else:
+        prebuilt, components, prebuilt_abi = use_prebuilt(
+            options, host, target, prefix)
     settings = OrderedDict([("PREBUILT_TOOLCHAIN", prebuilt),
-                            ("COMPONENTS", " ".join(components))])
+                            ("COMPONENTS", " ".join(components)),
+                            ("NATIVE_AS", native_tools[0]),
+                            ("NATIVE_LD", native_tools[1])])
     settings.update(component_settings(options, target))
     settings.update(target_settings(options, target, prebuilt_abi))
     settings.update(source_settings(options, srcdir))

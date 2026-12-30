@@ -15,6 +15,7 @@ class Host:
         self.env = env
         self.log = log
         self.quiet = quiet
+        self.has_compiler = False
 
     def say(self, text, end="\n"):
         self.log.write(text + end)
@@ -106,6 +107,9 @@ class Host:
 
     def find_compiler(self):
         """Set CC, and check that it works."""
+        if self.has_compiler:
+            return
+        self.has_compiler = True
         self.say("checking for the C compiler... ", end="")
         if not self.env.get("CC"):
             self.env["CC"] = next(

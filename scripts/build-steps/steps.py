@@ -87,16 +87,14 @@ NO_SPIKE_LIBS = ["--without-boost", "--without-boost-asio",
                  "ac_cv_lib_boost_regex_main=no"]
 
 
-def gdb(run, config, libc):
-    run.new_dir()
-    run.configure(config.GDB_SRCDIR, [
-        *target_flags(config, libc),
-        libc.linux and config.MULTILIB_FLAGS,
+def gdb_flags(config, linux, extra):
+    return [
+        linux and config.MULTILIB_FLAGS,
         *(NO_GDB_LIBS if static_libs(config) else []),
         config.WITH_GUILE,
         "--disable-werror",
-        libc.linux and "--disable-nls",
-        config.GDB_TARGET_FLAGS,
+        linux and "--disable-nls",
+        extra,
         "--enable-gdb",
         "--disable-gas",
         "--disable-binutils",
@@ -104,6 +102,14 @@ def gdb(run, config, libc):
         "--disable-gold",
         "--disable-gprof",
         "--disable-gprofng",
+    ]
+
+
+def gdb(run, config, libc):
+    run.new_dir()
+    run.configure(config.GDB_SRCDIR, [
+        *target_flags(config, libc),
+        *gdb_flags(config, libc.linux, config.GDB_TARGET_FLAGS),
     ], env=host_env(config) + " " + cc_for_target(config, libc))
     run.make_install(config.INSTALL_TARGET)
 
@@ -240,6 +246,69 @@ def gcc_native(run, config, libc):
     ], env=native_env(config))
     run.make_install(config.INSTALL_TARGET)
     copy_target_libs(run, config, libc)
+
+
+def binutils_for_this_machine(run, config):
+    run.new_dir()
+    run.configure(config.BINUTILS_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        *binutils_flags(config, True, config.BINUTILS_NATIVE_FLAGS),
+    ], env=this_machine_env(config))
+    run.make_install(config.INSTALL_TARGET)
+
+
+def gdb_for_this_machine(run, config):
+    run.new_dir()
+    run.configure(config.GDB_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        *gdb_flags(config, True, config.GDB_NATIVE_FLAGS),
+    ], env=this_machine_env(config))
+    run.make_install(config.INSTALL_TARGET)
+
+
+def gcc_for_this_machine(run, config):
+    """A GCC that uses the C library of the system."""
+    get_host_prerequisites(run, config)
+    if config.ENABLE_BOOTSTRAP == "--enable-bootstrap" and static_libs(config):
+        # The later stages do not use the wrapper of the host compiler.
+        libs = ["--with-%s=%s" % (lib, config.HOST_LIBS_DIR)
+                for lib in ["gmp", "mpfr", "mpc", "isl", "zstd"]]
+        libs.append("--without-system-zlib")
+    else:
+        libs = [config.WITH_SYSTEM_ZLIB]
+    run.new_dir()
+    run.configure(config.GCC_SRCDIR, [
+        "--prefix=" + config.INSTALL_DIR,
+        '--with-pkgversion="%s"' % config.GCCPKGVER,
+        "--enable-languages=" + (config.ENABLED_LANGUAGES
+                                 or '"c,c++,fortran"'),
+        config.ENABLE_BOOTSTRAP,
+        "--disable-multilib",
+        config.NATIVE_AS and "--with-as=" + config.NATIVE_AS,
+        config.NATIVE_LD and "--with-ld=" + config.NATIVE_LD,
+        *libs,
+        config.ENABLE_LIBSANITIZER,
+        config.ENABLE_DEFAULT_PIE,
+        config.GCC_WITH_SPECS,
+        *gcc_common_flags(config),
+        config.GCC_EXTRA_CONFIGURE_FLAGS,
+    ], env=host_env(config))
+    run.make_install(config.INSTALL_TARGET)
+    link_native_libs(run, config)
+
+
+def link_native_libs(run, config):
+    """On RISC-V Linux, GCC does not search <prefix>/lib, where it installs
+    libgcc_s and libstdc++.  Make a directory that it does search a link."""
+    run.sh("""set -e; cd %s; tuple=$(bin/gcc -dumpmachine)
+mkdir -p $tuple/lib/$tuple
+ln -sfn ../../../lib $tuple/lib/$tuple/$(bin/gcc -dumpversion)"""
+           % config.INSTALL_DIR)
+
+
+def this_machine_env(config):
+    """The tests use the compiler of the host without the static libraries."""
+    return host_env(config) + ' CC_FOR_TARGET="%s"' % config.BUILD_CC
 
 
 def gcc_host(run, config):
@@ -466,6 +535,9 @@ STEPS = {
     "copy-prebuilt-toolchain": copy_prebuilt,
     "build-binutils-linux-native": binutils_native,
     "install-host-gcc": gcc_host,
+    "build-binutils-native": binutils_for_this_machine,
+    "build-gcc-native": gcc_for_this_machine,
+    "build-gdb-native": gdb_for_this_machine,
     "build-qemu": qemu,
     "build-spike": spike,
     "build-pk32": partial(pk, xlen="32", abi="ilp32f"),

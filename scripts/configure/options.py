@@ -90,6 +90,10 @@ GROUPS = [
         flag("--enable-musl", "Linux with musl"),
         flag("--enable-uclibc", "Linux with uClibc-ng"),
         flag("--enable-picolibc", "bare metal with picolibc"),
+        flag("--enable-native",
+             "tools that run on this RISC-V Linux machine and make programs "
+             "for it. They use its C library, and also everything else that "
+             "--with-components does not list"),
     ]),
     ("ISA and ABI", [
         value("--with-arch", "ISA|PROFILE",
@@ -132,6 +136,8 @@ GROUPS = [
              "build libsanitizer, which only supports rv64"),
         flag("--enable-default-pie",
              "let the GCC for Linux make PIE programs by default"),
+        flag("--enable-bootstrap",
+             "with --enable-native, build GCC with itself"),
         flag("--enable-gcc-checking",
              "enable the internal checks of GCC. They make it very slow, and "
              "are for GCC developers"),
@@ -150,9 +156,10 @@ GROUPS = [
               "--with-components lists. Options such as --with-arch default "
               "to those of the prebuilt GCC"),
         value("--with-components", "LIST",
-              "what to build over the prebuilt toolchain, such as gcc or "
-              "binutils,gcc. LIST can have binutils, gcc, libc, gdb, llvm, "
-              "qemu and spike"),
+              "what to build over the prebuilt toolchain, or with "
+              "--enable-native, such as gcc or binutils,gcc. LIST can have "
+              "binutils, gcc, libc, gdb, llvm, qemu and spike. Only the first "
+              "two and gdb work with --enable-native, and are its default"),
     ]),
     ("Tests", [
         value("--with-sim", "SIM",

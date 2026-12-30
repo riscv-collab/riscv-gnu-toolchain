@@ -14,15 +14,74 @@ def configured_with(output, name):
     return match.group(1) if match else ""
 
 
+def list_components(options, known):
+    """Return the words of --with-components."""
+    components = options.text("with_components").replace(",", " ").split()
+    for component in components:
+        if component not in known:
+            raise Error(("--enable-native cannot build this component: "
+                         if options.is_on("enable_native") else
+                         "unknown component: ") + component)
+    return components
+
+
+def use_native(options, host):
+    """Check the options that --enable-native works with, and let some default
+    to those of the GCC of this machine. Return the components, and the
+    assembler and the linker of the machine if they are not built."""
+    if options.text("with_prebuilt_toolchain"):
+        raise Error("--enable-native does not work with "
+                    "--with-prebuilt-toolchain")
+    if options.text("with_host") or options.is_on("enable_multilib") or \
+            options.text("with_multilib_generator") or \
+            options.is_on("enable_llvm"):
+        raise Error("--enable-native does not work with --with-host, multilib "
+                    "or --enable-llvm")
+    host.find_compiler()
+    machine = host.run([*host.flags("CC"), "-dumpmachine"])[1]
+    if not re.match("riscv.*-linux", machine):
+        raise Error("--enable-native needs a RISC-V Linux machine")
+    components = list_components(options, ("binutils", "gcc", "gdb"))
+    if not components:
+        components = ["binutils", "gcc"]
+        if options.get("enable_gdb") != "no":
+            components.append("gdb")
+
+    # Not every host compiler is GCC.
+    output = host.run([*host.flags("CC"), "-v"])[1]
+    if not configured_with(output, "with-arch"):
+        output = host.run(["gcc", "-v"])[1]
+    if not options.get("with_arch"):
+        options.default_to("with_arch", configured_with(output, "with-arch"))
+        options.default_to("with_abi", configured_with(output, "with-abi"))
+    if "--enable-default-pie" in output:
+        options.default_to("enable_default_pie", "yes")
+
+    tools = ["", ""]
+    if "binutils" not in components:
+        tools = [host.which("as"), host.which("ld")]
+        if not all(tools):
+            raise Error("this machine has no as or ld: add binutils to "
+                        "--with-components")
+    host.say("building %s for this machine (arch: %s, abi: %s, as: %s, "
+             "ld: %s)" % (" ".join(components),
+                          options.get("with_arch") or "default",
+                          options.get("with_abi") or "default",
+                          tools[0] or "new", tools[1] or "new"))
+    return components, tools
+
+
 def use_prebuilt(options, host, target, prefix):
     """Check --with-prebuilt-toolchain and --with-components, and let options
     default to those of the prebuilt GCC, since what is built must fit to the
     rest. Return the directory, the components, and the ABI of this GCC."""
     prebuilt = options.text("with_prebuilt_toolchain")
-    components = options.text("with_components").replace(",", " ").split()
+    components = list_components(options, ("binutils", "gcc", "libc", "gdb",
+                                           "llvm", "qemu", "spike"))
     if not prebuilt:
         if components:
-            raise Error("--with-components needs --with-prebuilt-toolchain")
+            raise Error("--with-components needs --with-prebuilt-toolchain or "
+                        "--enable-native")
         return "", [], ""
     if not components:
         raise Error("--with-prebuilt-toolchain needs --with-components")
@@ -32,10 +91,6 @@ def use_prebuilt(options, host, target, prefix):
     if (os.path.realpath(prefix) + "/").startswith(prebuilt + "/"):
         raise Error("--prefix must be outside the prebuilt toolchain")
 
-    for component in components:
-        if component not in ("binutils", "gcc", "libc", "gdb", "llvm", "qemu",
-                             "spike"):
-            raise Error("unknown component: " + component)
     # To ask for LLVM is to ask to build it.
     if "llvm" in components:
         options["enable_llvm"] = "yes"
