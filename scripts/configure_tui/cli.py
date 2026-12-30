@@ -1,22 +1,24 @@
 """The command line of configure-tui."""
 
 import os
-import shlex
 import sys
 
 from configure.errors import Error
 
+from .command import configure_command, has_old_steps, quote
 from .config_file import read_build, read_file, write_file
-from .options import from_args, merge, to_args
+from .options import from_args, merge
+from .textual_setup import need_textual
 
 USAGE = """\
-usage: configure-tui [SOURCE] ACTION... [CONFIGURE OPTION]...
+usage: configure-tui [SOURCE] [ACTION]... [CONFIGURE OPTION]...
 
-Run configure with the settings of a file. SOURCE is a JSON5 file, or a build
-directory, for the settings that it has now. Options of configure, such as
---with-arch=rv64gcv, come on top of these settings.
+Choose the options of configure on screens, and run it in the current
+directory. SOURCE is a JSON5 file, or a build directory, for the settings that
+it has now. Options of configure, such as --with-arch=rv64gcv, come on top of
+these settings.
 
-Actions:
+With an action, there are no screens:
   --print      print the configure command
   --save FILE  write the settings to a new JSON5 file
   --run        run configure in the current directory
@@ -41,24 +43,23 @@ def parse(argv):
             raise Error("--save needs a file")
         else:
             options.append(arg)
-    if not actions:
-        raise Error("nothing to do: use --print, --save or --run")
     return source, actions, options
 
 
-def warn_old_steps(args):
-    """make does not look at the options of the steps that it has done."""
-    if not os.path.isdir("stamps") or not os.listdir("stamps"):
+def use_screens(root, argv, settings):
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise Error("the screens need a terminal. Without one, use --print, "
+                    "--save or --run")
+    need_textual(os.path.join(root, "configure-tui"), argv)
+    from .screens import ConfigureApp
+    result = ConfigureApp(root, settings).run()
+    if result is None:
         return
-    try:
-        same = to_args(read_build(".")) == args
-    except Error:
-        same = False
-    if not same:
-        print("configure-tui: warning: the settings of this build directory "
-              "change, but make\ndoes not build finished steps again. Run "
-              "\"make clean\" to build all with the new settings.",
-              file=sys.stderr)
+    run, command = result
+    print(command)
+    if run:
+        sys.stdout.flush()
+        os.execv("/bin/sh", ["sh", "-c", command])
 
 
 def main(root, argv):
@@ -72,18 +73,22 @@ def main(root, argv):
             settings = (read_build if os.path.isdir(source)
                         else read_file)(source)
         settings = merge(settings, from_args(options, os.getcwd()))
-        args = to_args(settings)
-        configure = os.path.join(
-            "." if os.path.realpath(".") == root else root, "configure")
+        if not actions:
+            use_screens(root, argv, settings)
         if "--save" in actions:
             write_file(actions["--save"], settings)
+        command = configure_command(root, settings)
         if "--print" in actions:
-            print(" ".join(map(shlex.quote, [configure] + args)))
+            print(quote(command))
         if "--run" in actions:
-            warn_old_steps(args)
+            if has_old_steps(settings):
+                print("configure-tui: warning: the settings of this build "
+                      "directory change, but make\ndoes not build finished "
+                      "steps again. Run \"make clean\" to build all with the "
+                      "new settings.", file=sys.stderr)
             sys.stdout.flush()
             sys.stderr.flush()
-            os.execv(configure, [configure] + args)
+            os.execv(command[0], command)
     except Error as error:
         print("configure-tui: error: %s" % error, file=sys.stderr)
         return 1

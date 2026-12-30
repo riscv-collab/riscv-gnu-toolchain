@@ -1,5 +1,6 @@
 """Unit tests for configure-tui and its configuration files."""
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -14,6 +15,7 @@ from configure.errors import Error  # noqa: E402
 from configure.options import OPTIONS as CONFIGURE_OPTIONS  # noqa: E402
 from configure.settings import TARGETS  # noqa: E402
 from configure_tui import json5  # noqa: E402
+from configure_tui.command import from_command  # noqa: E402
 from configure_tui.config_file import (read_file, to_text,  # noqa: E402
                                        write_file)
 from configure_tui.options import (NOT_LISTED, OPTIONS,  # noqa: E402
@@ -36,8 +38,9 @@ EXAMPLE = """\
 """
 EXAMPLE_ARGS = [
     "--enable-linux", "--prefix=/x/y/tc", "--with-arch=rv64gcv_zba",
-    "--with-tune=rocket", "--with-languages=c,c++", "--disable-gdb",
-    "--enable-llvm", "--without-guile", "--with-gcc-src=/x/gcc", "CC=gcc -m64"]
+    "--enable-llvm", "--disable-gdb", "--with-languages=c,c++",
+    "--without-guile", "--with-gcc-src=/x/gcc", "--with-tune=rocket",
+    "CC=gcc -m64"]
 
 
 class Json5Test(unittest.TestCase):
@@ -92,7 +95,7 @@ class OptionsTest(unittest.TestCase):
         settings = {"env": {"CC": "a 'b' \"c\""},
                     "configure_args": ["--with-isa-spec=2.2", "--quiet"]}
         for name, option in OPTIONS.items():
-            settings[name] = (option.choices or ("/x y",))[0]
+            settings[name] = option.choices[-1][0] if option.choices else "/x y"
             if option.kind == "flag":
                 settings[name] = "no"
         self.assertEqual(from_data(json5.loads(to_text(settings)), "/"),
@@ -121,7 +124,7 @@ class OptionsTest(unittest.TestCase):
                 ({"enable_gdb": "no"}, "enable_gdb must be true or false"),
                 ({"arch": [1]}, "arch must be a list of strings"),
                 ({"arch": True}, "arch must be"), ({"abi": None}, "abi must be"),
-                ({"target": "glibc"}, "target cannot be glibc, only native, "),
+                ({"target": "glibc"}, "target cannot be glibc, only newlib, "),
                 ({"env": {"CC": 1}}, "env must be"),
                 ({"configure_args": "a"}, "configure_args must be")]:
             with self.subTest(data), self.assertRaises(Error) as caught:
@@ -131,6 +134,25 @@ class OptionsTest(unittest.TestCase):
                     "--enable-llvm=maybe"]:
             with self.subTest(arg), self.assertRaises(Error):
                 from_args([arg], "/")
+
+    @unittest.skipIf(sys.version_info < (3, 8), "only for the screens")
+    def test_from_command(self):
+        for text, settings in [
+                ("--with-arch=rv64gc", {"arch": "rv64gc"}),
+                ("$ CC='gcc -m64' ../x/configure \\\n  --enable-linux "
+                 "--prefix=$HOME/i && make -j8",
+                 {"target": "linux", "env": {"CC": "gcc -m64"},
+                  "prefix": os.path.normpath(os.environ["HOME"] + "/i")}),
+                ("cd b; ./configure --with-multilib-generator='a-b--;c-d--'; "
+                 "make", {"multilib_generator": "a-b--;c-d--"}),
+                ("./configure --with-languages=c,c++ # all\n",
+                 {"languages": "c,c++"}),
+                ("./configure", {})]:
+            with self.subTest(text):
+                self.assertEqual(from_command(text, "/"), settings)
+        for text in ["", "make", "./configure 'a", "./configure --with-x"]:
+            with self.subTest(text), self.assertRaises(Error):
+                from_command(text, "/")
 
     def test_merge(self):
         self.assertEqual(
@@ -165,7 +187,7 @@ class CommandTest(unittest.TestCase):
         out = self.run_tui("a.json5", "--print", status=1)
         self.assertEqual(out, "configure-tui: error: a.json5: "
                               "unknown setting: arhc\n")
-        self.assertIn("nothing to do", self.run_tui("a.json5", status=1))
+        self.assertIn("need a terminal", self.run_tui(status=1))
         self.assertIn("cannot read b", self.run_tui("b", "--print", status=1))
         self.assertIn("is not configured", self.run_tui(".", "--print",
                                                         status=1))

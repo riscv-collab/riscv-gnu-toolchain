@@ -77,10 +77,10 @@ def to_text(settings):
     return "\n".join(["{"] + lines[1:] + ["}", ""])
 
 
-def write_file(path, settings):
+def write_file(path, settings, overwrite=False):
     """Write a new file: writing over one would lose its comments."""
     try:
-        with open(path, "x", encoding="utf-8") as file:
+        with open(path, "w" if overwrite else "x", encoding="utf-8") as file:
             file.write(to_text(settings))
     except OSError as error:
         raise Error("cannot write %s: %s" % (path, error)) from None

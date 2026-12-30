@@ -108,6 +108,26 @@ example, `rva20u64`, `rva22u64`, `rva23u64`, and `rva23u64_zacas` default to
 ### Installation (Newlib/Linux multilib)
 Note: If you're planning to use an external library that replaces part of newlib (for example `libgloss-htif`), [read the FAQ](#ensuring-code-model-consistency).
 
+### Choosing the options on screens
+
+`configure-tui` shows the options of `configure` in the terminal, for use with
+the mouse or the keyboard. Run it in the build directory:
+
+    mkdir build && cd build
+    ../configure-tui
+
+Start from an example in `configs/`, from a `configure` command that you paste,
+or from what the build directory has now. An example uses the
+[host tools from pixi](#host-tools-from-pixi), where they are available, and the
+copy of zlib in GCC. You can change both on the page Host.
+
+The command is always visible, options that do not work together are turned off,
+and at the end `configure` runs in the terminal as usual.
+
+The screens need Python 3.9 or later and [Textual](https://textual.textualize.io).
+Without Textual, `configure-tui` offers to install it in the build directory.
+Nothing else needs it: `./configure` works as before.
+
 ### Configuration files
 
 A long `configure` command is easier to read and to keep as a file:
@@ -124,6 +144,7 @@ A long `configure` command is easier to read and to keep as a file:
 
 `configure-tui` turns it into options of `configure`:
 
+    ./configure-tui toolchain.json5             # open it on the screens
     ./configure-tui toolchain.json5 --print     # only show the command
     ./configure-tui toolchain.json5 --run       # run configure
     ./configure-tui toolchain.json5 --run --with-arch=rv64gc
@@ -133,7 +154,7 @@ Options on the command line win over the file, and paths in the file are
 relative to it. A later change to the file does nothing until you run
 `configure-tui` again.
 
-To make a file from options, or from a build directory:
+To make a file from options, or from a build directory, without the screens:
 
     ./configure-tui --enable-linux --with-arch=rv64gcv --save toolchain.json5
     ./configure-tui path/to/build --save toolchain.json5

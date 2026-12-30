@@ -9,6 +9,7 @@ this list has the same options as configure.
 import os
 from collections import OrderedDict
 
+from configure.defaults import read_cpus
 from configure.errors import Error
 from configure.options import Arguments, key_of, switch_off
 from configure.settings import TARGETS
@@ -18,12 +19,24 @@ FLAG, TEXT, PATH, LIST = "flag", "text", "path", "list"
 
 
 class Option:
-    def __init__(self, name, option, kind, separator=None, choices=()):
+    """One option of configure.
+
+    default is what configure uses without the option, as a text to show.
+    choices are pairs of a value and a text to show. With other_values, the
+    option also takes more than these.
+    """
+
+    def __init__(self, name, option, kind, label, help, default="",
+                 separator=None, choices=(), other_values=False):
         self.name = name
         self.option = option
         self.kind = kind
+        self.label = label
+        self.help = help
+        self.default = default
         self.separator = separator
         self.choices = choices
+        self.other_values = other_values
 
     def argument(self, value):
         """Return the argument of configure for a value."""
@@ -35,8 +48,10 @@ class Option:
 
     def check(self, value):
         """Return the value, if it can be one of this option."""
-        choices = ("yes", "no") if self.kind == FLAG else self.choices
-        if choices and value not in choices + ("no",):
+        choices = ("yes", "no") if self.kind == FLAG else tuple(
+            choice for choice, _ in self.choices)
+        if choices and not self.other_values and \
+                value not in choices + ("no",):
             raise Error("%s cannot be %s, only %s" % (
                 self.name, value or "empty", ", ".join(choices)))
         return value
@@ -76,58 +91,175 @@ def full_path(value, directory):
     return os.path.normpath(os.path.join(directory, os.path.expanduser(value)))
 
 
-def _enable(*names, **kwargs):
-    return [Option("enable_" + name.replace("-", "_"), "--enable-" + name,
-                   FLAG, **kwargs) for name in names]
+def _enable(name, label, help, default="no"):
+    return Option("enable_" + name.replace("-", "_"), "--enable-" + name,
+                  FLAG, label, help, default)
 
 
-def _with(name, kind=TEXT, **kwargs):
-    return Option(name.replace("-", "_"), "--with-" + name, kind, **kwargs)
+def _with(name, label, help, default="", kind=TEXT, **kwargs):
+    return Option(name.replace("-", "_"), "--with-" + name, kind, label, help,
+                  default, **kwargs)
 
 
+def _source(name, label):
+    return Option("src." + name.replace("-", "_"), "--with-%s-src" % name,
+                  PATH, label, "Your own source directory, instead of the one "
+                  "that comes with this repository.", "the submodule")
+
+
+# The arch string of each CPU that --with-cpu knows.
+CPUS = read_cpus(os.path.join(os.path.dirname(__file__), "../.."))
+
+# Each group is a page of the screens, and a part of a configuration file.
 GROUPS = [
     ("Target", [
-        Option("target", None, TEXT, choices=TARGETS),
-        Option("prefix", "--prefix", PATH),
-        _with("cpu"),
-        _with("arch", LIST, separator="_"),
-        _with("abi"),
-        _with("tune"),
-        _with("cmodel"),
-        _with("endian", choices=("little", "big")),
+        Option("target", None, TEXT, "Toolchain for",
+               "The system that your programs run on, and its C library.",
+               "newlib", choices=(
+                   ("newlib", "Bare metal, newlib"),
+                   ("picolibc", "Bare metal, picolibc"),
+                   ("linux", "Linux, glibc"),
+                   ("musl", "Linux, musl"),
+                   ("uclibc", "Linux, uClibc-ng"),
+                   ("native", "This RISC-V machine"))),
+        Option("prefix", "--prefix", PATH, "Install to",
+               "make installs the toolchain here while it builds, so you need "
+               "to have write access.", "/usr/local"),
+        _with("endian", "Byte order", "The byte order of the target.",
+              "little", choices=(("little", "Little endian"),
+                                 ("big", "Big endian"))),
     ]),
-    ("Multilib",
-     _enable("multilib") + [
-         _with("multilib-generator", LIST, separator=";"),
-         _with("extra-multilib-test", LIST, separator=";"),
-     ]),
-    ("What to build", [
-        _with("components", LIST, separator=","),
-        _with("prebuilt-toolchain", PATH),
-        _with("languages", LIST, separator=","),
-    ] + _enable("gdb", "llvm", "libsanitizer", "default-pie", "debug-info",
-                "gcc-checking", "bootstrap") + [
-        _with("target-cflags"),
-        _with("target-cxxflags"),
+    ("ISA and ABI", [
+        _with("cpu", "CPU",
+              "Take the arch and the tune option from this CPU. The arch "
+              "string is then only necessary to change something.",
+              choices=(("", "Any"),) + tuple((name, name) for name in CPUS)),
+        _with("arch", "Arch string",
+              "The default -march, and what the libraries are built for. Type "
+              "it, or put it together below. It wins over the arch of the "
+              "CPU.", "rv64gc", LIST, separator="_"),
+        _with("abi", "ABI", "The default -mabi.", other_values=True, choices=(
+            ("", "From the arch"), ("lp64d", "lp64d"), ("lp64f", "lp64f"),
+            ("lp64", "lp64"), ("ilp32d", "ilp32d"), ("ilp32f", "ilp32f"),
+            ("ilp32", "ilp32"), ("ilp32e", "ilp32e"))),
     ]),
-    ("Tests", [
-        _with("sim", choices=("qemu", "spike", "gdb")),
-        _with("prebuilt-qemu", PATH),
-        _with("prebuilt-dejagnu", PATH),
-    ] + _enable("qemu-system")),
-    ("The host", [
-        _with("host-toolchain", choices=("pixi",)),
-        _with("host-libs", choices=("static", "system")),
-        _with("host-libs-dir", PATH),
-        _with("host"),
-        _with("system-zlib", FLAG),
-        _with("guile"),
-    ] + _enable("strip", "host-gcc", "host-static-libs")),
-    ("Source directories", [
-        Option("src." + name.replace("-", "_"), "--with-%s-src" % name, PATH)
-        for name in ["gcc", "binutils", "newlib", "picolibc", "glibc", "musl",
-                     "uclibc", "gdb", "qemu", "spike", "pk", "llvm", "dejagnu",
-                     "linux-headers"]]),
+    ("Multilib", [
+        _enable("multilib", "Build the standard set",
+                "Build the libraries for more than one arch and ABI. It takes "
+                "longer: for Linux it builds glibc five times."),
+        _with("multilib-generator", "Your own set",
+              "Build the libraries for each arch and ABI in this list. Only "
+              "for newlib.", kind=LIST, separator=";"),
+        _with("extra-multilib-test", "Also test with",
+              "More arch and ABI pairs for make check, such as "
+              "rv64gcv-lp64d;rv64gc_zba-lp64d. They must work with the "
+              "libraries that you build.", kind=LIST, separator=";"),
+    ]),
+    ("Components", [
+        _enable("llvm", "LLVM: clang and lld",
+                "Build LLVM next to GCC. It needs much more time, memory and "
+                "disk space."),
+        _enable("gdb", "GDB", "Build the debugger.", "yes"),
+        _enable("libsanitizer", "Sanitizers",
+                "Build libsanitizer. It only supports rv64 Linux with glibc."),
+        _with("languages", "GCC languages",
+              "What GCC compiles, such as c,c++,fortran. Without this, glibc "
+              "and native toolchains have Fortran, and the others do not.",
+              "c,c++ and maybe fortran", LIST, separator=","),
+        _with("prebuilt-toolchain", "Start from",
+              "Copy the toolchain in this directory to the install directory, "
+              "and build only some components over it. The arch, multilib and "
+              "PIE settings come from it, unless you change them.",
+              "build everything", PATH),
+        _with("components", "Build only",
+              "What to build over the prebuilt toolchain, or for this "
+              "machine.", kind=LIST, separator=",", other_values=True,
+              choices=tuple((name, name) for name in (
+                  "binutils", "gcc", "libc", "gdb", "llvm", "qemu", "spike"))),
+        _enable("bootstrap", "Bootstrap GCC",
+                "Build GCC again with itself. It takes about three times "
+                "longer."),
+    ]),
+    ("Testing", [
+        _with("sim", "Simulator", "What make check runs the programs with.",
+              "qemu", choices=(("qemu", "QEMU"), ("spike", "Spike"),
+                               ("gdb", "The one in GDB"))),
+        _with("prebuilt-qemu", "Use the QEMU in",
+              "Run bin/qemu-riscv64 and bin/qemu-riscv32 in this directory, "
+              "instead of building QEMU.", "build QEMU", PATH),
+        _with("prebuilt-dejagnu", "Use the DejaGnu in",
+              "Run bin/runtest in this directory, instead of building "
+              "DejaGnu.", "build DejaGnu", PATH),
+        _enable("qemu-system", "QEMU for whole systems",
+                "Also build qemu-system-riscv64 and qemu-system-riscv32."),
+    ]),
+    ("Host", [
+        _with("host-toolchain", "Build with",
+              "pixi downloads a compiler and the build tools. The toolchain "
+              "then runs on any Linux with glibc 2.17 or later.", "no",
+              choices=(("no", "The tools of this machine"),
+                       ("pixi", "Tools from pixi"))),
+        _with("host-libs", "Host libraries",
+              "Where GMP, MPFR and others come from. Static ones are built "
+              "here, and the toolchain then runs without them. They are the "
+              "default on Linux.",
+              choices=(("", "Default"), ("static", "Build static ones"),
+                       ("system", "Those of this machine"))),
+        _with("host-libs-dir", "Share them in",
+              "Keep the static host libraries here, so that other build "
+              "directories do not build them again.", "the build directory",
+              PATH),
+        _enable("strip", "Strip the installed programs",
+                "The toolchain gets much smaller, but you cannot debug it."),
+        _with("host", "Runs on",
+              "Build a toolchain that runs on another system, such as "
+              "x86_64-w64-mingw32.", "this machine"),
+        _enable("host-gcc", "Build a host GCC first",
+                "Build GCC for this machine, and the toolchain with it."),
+        _enable("host-static-libs", "Link GMP and others statically",
+                "Use the static libraries of this machine, where it has "
+                "them."),
+        _with("system-zlib", "Zlib from outside GCC",
+              "Without this, GCC uses the copy of zlib in its sources.",
+              "yes", FLAG),
+        _with("guile", "Guile for GDB", "The Guile that GDB uses, or no.",
+              "what GDB finds"),
+    ]),
+    ("Sources", [
+        _source("gcc", "GCC"),
+        _source("binutils", "Binutils"),
+        _source("gdb", "GDB"),
+        _source("llvm", "LLVM"),
+        _source("glibc", "glibc"),
+        _source("newlib", "newlib"),
+        _source("musl", "musl"),
+        _source("uclibc", "uClibc-ng"),
+        _source("picolibc", "picolibc"),
+        _source("linux-headers", "Linux headers"),
+        _source("qemu", "QEMU"),
+        _source("spike", "Spike"),
+        _source("pk", "pk"),
+        _source("dejagnu", "DejaGnu"),
+    ]),
+    ("Advanced", [
+        _with("cmodel", "Code model", "The default -mcmodel of GCC.",
+              other_values=True, choices=(
+                  ("", "Default"), ("medlow", "medlow"), ("medany", "medany"),
+                  ("large", "large"))),
+        _with("tune", "Tune for",
+              "The default -mtune of GCC, such as sifive-7-series.",
+              "the default of GCC"),
+        _enable("default-pie", "PIE by default",
+                "GCC makes position independent programs by default."),
+        _enable("gcc-checking", "GCC internal checks",
+                "For work on GCC itself. It makes GCC very slow."),
+        _enable("debug-info", "Libraries with debug info",
+                "Build the C library and libgcc with -g."),
+        _with("target-cflags", "C flags of libraries",
+              "More flags to compile the target libraries with."),
+        _with("target-cxxflags", "C++ flags of libraries",
+              "More flags to compile the C++ target libraries with."),
+    ]),
 ]
 
 OPTIONS = OrderedDict((option.name, option)
