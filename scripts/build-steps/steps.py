@@ -6,6 +6,7 @@ from host_libs import HOST_LIB_STEPS
 from host_tools import host_env, native_env, static_libs
 from libc_steps import GLIBC_PREFIX, LIBC_STEPS, glibc
 from libcs import LIBCS
+from memory import GIB, job_limit, usable_memory
 from runner import join_flags
 
 
@@ -396,7 +397,13 @@ def merge_gcc_into_sysroot(run, config):
     run.sh("ln -s -f -n ../../lib/gcc %s/lib/gcc" % config.SYSROOT)
 
 
+# The largest Flang sources need more than 3 GiB each to compile.
+FLANG_JOB_MEMORY = 4 * GIB
+
+
 def llvm_linux_flags(config, libc, triple):
+    flang_jobs = (config.FLANG_PARALLEL_COMPILE_JOBS
+                  or job_limit(FLANG_JOB_MEMORY, usable_memory()))
     projects = ["llvm", "clang", "lld", "polly"]
     if config.XLEN == "64":
         # The RISC-V codegen of Flang only implements riscv64.
@@ -406,7 +413,7 @@ def llvm_linux_flags(config, libc, triple):
         '-DLLVM_ENABLE_PROJECTS="%s"' % ";".join(projects),
         '-DLLVM_ENABLE_RUNTIMES="compiler-rt;libcxx;libcxxabi;libunwind"',
         "-DDEFAULT_SYSROOT=../sysroot",
-        "-DFLANG_PARALLEL_COMPILE_JOBS=" + config.FLANG_PARALLEL_COMPILE_JOBS,
+        "-DFLANG_PARALLEL_COMPILE_JOBS=" + flang_jobs,
         "-DLLVM_RUNTIME_TARGETS=" + triple,
         *[runtimes + flag for flag in libc.llvm_runtimes],
         '%sCMAKE_C_FLAGS="%s"' % (runtimes, config.LLVM_CFLAGS_FOR_TARGET),
