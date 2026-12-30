@@ -5,6 +5,7 @@ import os
 import platform
 import re
 import shutil
+import zlib
 from collections import OrderedDict
 
 from .defaults import use_native, use_prebuilt
@@ -125,6 +126,12 @@ def target_settings(options, target, prebuilt_abi):
         multilibs["GLIBC"] += " rv64gcv-lp64d"
     if not multilib:
         multilibs = dict.fromkeys(multilibs, "%s-%s" % (arch, abi))
+    build_names = multilibs["GLIBC"]
+    if not multilib and len(arch) > 200:
+        # The directories and stamps of glibc have these names. A file name
+        # can have 255 characters at most, and a list of all extensions can
+        # be longer.
+        build_names = "long-arch-%d-%s" % (zlib.crc32(arch.encode()), abi)
 
     return [
         ("WITH_ARCH", "--with-arch=" + arch),
@@ -141,6 +148,7 @@ def target_settings(options, target, prebuilt_abi):
                            else "--disable-multilib"),
         ("MULTILIB_GEN", generator),
         ("GLIBC_MULTILIB_NAMES", multilibs["GLIBC"]),
+        ("GLIBC_BUILD_NAMES", build_names),
         ("NEWLIB_MULTILIB_NAMES", multilibs["NEWLIB"]),
         ("EXTRA_MULTILIB_TEST", options.text("with_extra_multilib_test")),
     ]

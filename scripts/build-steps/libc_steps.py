@@ -163,12 +163,14 @@ def glibc_headers(run, config):
                     config.GLIBC_CC_FOR_TARGET)
 
 
-def glibc(run, config, multilib):
-    """Build glibc for one MULTILIB, such as rv64gc-lp64d.  Without
+def glibc(run, config, name):
+    """Build glibc for one multilib.  NAME is from GLIBC_BUILD_NAMES.  Without
     --enable-multilib there is only the default one, and it needs no flags."""
     xlen, suffix, flags = config.XLEN, "", ""
     if config.MULTILIB_FLAGS == "--enable-multilib":
-        arch, abi = multilib.split("-")[:2]
+        multilibs = dict(zip(config.GLIBC_BUILD_NAMES.split(),
+                             config.GLIBC_MULTILIB_NAMES.split()))
+        arch, abi = multilibs[name].split("-")[:2]
         # A profile has its XLEN at the end: rva23u64_zacas.
         xlen = re.match(r"rv(?:[iab]\d+[us])?(\d+)", arch).group(1)
         suffix = "%s/%s" % (xlen, abi)

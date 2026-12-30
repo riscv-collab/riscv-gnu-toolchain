@@ -216,7 +216,7 @@ build-binutils: stamps/build-binutils-$(DEFAULT_TARGET)
 build-gdb: stamps/build-gdb-$(DEFAULT_TARGET)
 build-gcc%: stamps/build-gcc-$(DEFAULT_TARGET)-stage%
 ifeq ($(DEFAULT_TARGET),linux)
-build-libc: $(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
+build-libc: $(addprefix stamps/build-glibc-linux-,$(GLIBC_BUILD_NAMES))
 else
 ifeq ($(DEFAULT_TARGET),musl)
 build-libc: stamps/build-musl-linux
@@ -250,7 +250,7 @@ check-gcc-linux: stamps/check-gcc-linux
 check-gcc-newlib: stamps/check-gcc-newlib
 check-gcc-newlib-nano: stamps/check-gcc-newlib-nano
 .PHONY: check-glibc-linux
-check-glibc-linux: $(addprefix stamps/check-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
+check-glibc-linux: $(addprefix stamps/check-glibc-linux-,$(GLIBC_BUILD_NAMES))
 .PHONY: check-dhrystone check-dhrystone-linux check-dhrystone-newlib
 check-dhrystone: check-dhrystone-$(DEFAULT_TARGET)
 .PHONY: check-binutils check-binutils-linux check-binutils-newlib
@@ -363,7 +363,7 @@ COPIED_STEPS := \
 	$(if $(call copied,gcc libc),$(GCC_LIBCS:%=build-gcc-%-stage1)) \
 	$(if $(call copied,libc),build-linux-headers build-newlib \
 	  build-newlib-nano merge-newlib-nano build-picolibc \
-	  build-glibc-linux-headers $(GLIBC_MULTILIB_NAMES:%=build-glibc-linux-%) \
+	  build-glibc-linux-headers $(GLIBC_BUILD_NAMES:%=build-glibc-linux-%) \
 	  build-musl-linux-headers build-musl-linux build-uclibc-linux) \
 	$(if $(call copied,gdb),$(GCC_LIBCS:%=build-gdb-%)) \
 	$(if $(call copied,llvm),$(GCC_LIBCS:%=build-llvm-%)) \
@@ -385,7 +385,7 @@ CHECKED_LIBCS := newlib newlib-nano linux
 $(foreach c,$(filter binutils gcc gdb,$(COPIED_COMPONENTS)), \
 	$(CHECKED_LIBCS:%=stamps/check-$(c)-%)): no-build-directory
 ifneq ($(call copied,libc),)
-$(GLIBC_MULTILIB_NAMES:%=stamps/check-glibc-linux-%): no-build-directory
+$(GLIBC_BUILD_NAMES:%=stamps/check-glibc-linux-%): no-build-directory
 endif
 .PHONY: no-build-directory
 no-build-directory:
@@ -406,7 +406,7 @@ BUILD_DIRS_cross = binutils:build-binutils-$(BUILD_DIR_TOOLS) \
 	$(if $(filter yes,$(ENABLE_LLVM)),llvm:build-llvm-$(BUILD_DIR_LIBC))
 BUILD_DIRS_newlib := build-newlib build-newlib-nano
 BUILD_DIRS_picolibc := build-picolibc
-BUILD_DIRS_linux := $(GLIBC_MULTILIB_NAMES:%=build-glibc-linux-%)
+BUILD_DIRS_linux := $(GLIBC_BUILD_NAMES:%=build-glibc-linux-%)
 BUILD_DIRS_musl := build-musl-linux
 BUILD_DIRS_uclibc := build-uclibc-linux
 BUILD_DIRS := $(if $(filter native,$(BUILD_DIR_LIBC)),$(BUILD_DIRS_native), \
@@ -467,7 +467,8 @@ BUILD_VARS := MAKE srcdir builddir INSTALL_DIR SYSROOT INSTALL_TARGET CONFIGURE_
 	NEWLIB_CC_FOR_TARGET GLIBC_CC_FOR_TARGET MUSL_CC_FOR_TARGET \
 	UCLIBC_CC_FOR_TARGET \
 	WITH_ABI WITH_ARCH WITH_TUNE WITH_ISA_SPEC WITH_GUILE WITH_SYSTEM_ZLIB \
-	MULTILIB_FLAGS CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET \
+	MULTILIB_FLAGS GLIBC_MULTILIB_NAMES GLIBC_BUILD_NAMES \
+	CFLAGS_FOR_TARGET CXXFLAGS_FOR_TARGET \
 	BINUTILS_SRCDIR BINUTILS_TARGET_FLAGS BINUTILS_NATIVE_FLAGS \
 	GDB_SRCDIR GDB_TARGET_FLAGS GDB_NATIVE_FLAGS \
 	GCC_SRCDIR gccsrcdir GCCPKGVER NEED_GCC_EXTERNAL_LIBRARIES \
@@ -616,7 +617,7 @@ stamps/build-picolibc: stamps/build-gcc-picolibc-stage1 \
 	+$(BUILD_STEP)
 
 stamps/build-glibc-linux-headers \
-$(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES)): \
+$(addprefix stamps/build-glibc-linux-,$(GLIBC_BUILD_NAMES)): \
 		stamps/build-gcc-linux-stage1 | $(GLIBC_SRCDIR) $(GLIBC_SRC_GIT)
 	+$(BUILD_STEP)
 
@@ -634,7 +635,7 @@ $(GCC_LIBCS:%=stamps/build-gcc-%-stage2): | $(GCC_SRCDIR) $(GCC_SRC_GIT)
 stamps/build-gcc-newlib-stage2: stamps/build-newlib stamps/merge-newlib-nano
 stamps/build-gcc-picolibc-stage2: stamps/build-picolibc
 stamps/build-gcc-linux-stage2: stamps/build-glibc-linux-headers \
-		$(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
+		$(addprefix stamps/build-glibc-linux-,$(GLIBC_BUILD_NAMES))
 stamps/build-gcc-musl-stage2: stamps/build-musl-linux \
 		stamps/build-musl-linux-headers
 stamps/build-gcc-uclibc-stage2: stamps/build-uclibc-linux
@@ -699,7 +700,7 @@ stamps/check-gcc-linux: stamps/build-gcc-linux-stage2 $(SIM_STAMP) $(DEJAGNU_STA
 	date > $@
 
 stamps/check-glibc-linux-%: stamps/build-gcc-linux-stage2 $(SIM_STAMP) $(DEJAGNU_STAMP) \
-		$(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
+		$(addprefix stamps/build-glibc-linux-,$(GLIBC_BUILD_NAMES))
 	$(eval $@_BUILD_DIR := $(notdir $@))
 	$(eval $@_BUILD_DIR := $(subst check-,build-,$($@_BUILD_DIR)))
 	$(SIM_PREPARE) $(MAKE) -C $($@_BUILD_DIR) check

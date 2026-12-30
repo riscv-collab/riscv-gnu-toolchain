@@ -568,5 +568,5 @@ for _libc in LIBCS:
 def find_step(name):
     """Return the function for the step NAME, or None."""
     if name not in STEPS and name.startswith(GLIBC_PREFIX):
-        return partial(glibc, multilib=name[len(GLIBC_PREFIX):])
+        return partial(glibc, name=name[len(GLIBC_PREFIX):])
     return STEPS.get(name)

@@ -1,6 +1,7 @@
 """Unit tests for configure and for what the Makefile tells other scripts."""
 
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -54,6 +55,26 @@ class PrebuiltDejagnuTest(ConfigureTest):
         self.assertEqual(
             self.run_in_dir("prebuilt-dejagnu/runtest", "--tool", "a b"),
             "<%s><--tool><a b>" % runtest.resolve())
+
+
+class LongArchTest(ConfigureTest):
+    ARCH = "rv64gc" + "_zvl128b" * 30
+
+    def plan(self, *options):
+        """Return the commands, and check the length of the glibc names."""
+        self.configure("--enable-linux", "--with-arch=" + self.ARCH, *options)
+        commands = self.run_in_dir("make", "-n", "linux")
+        names = re.findall(r"stamps/(build-glibc-linux-\S+)", commands)
+        self.assertGreater(len(names), 1)
+        self.assertLess(max(map(len, names)), 256)
+        return commands
+
+    def test_short_names(self):
+        self.plan()
+
+    def test_multilib_generator_gets_the_real_arch(self):
+        commands = self.plan("--with-multilib-generator=rv64gc-lp64d--")
+        self.assertIn("-march=%s -mabi=lp64d" % self.ARCH, commands)
 
 
 class SourceDateTest(ConfigureTest):
