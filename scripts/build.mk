@@ -1,20 +1,6 @@
-srcdir := @abs_top_srcdir@
-builddir := @abs_top_builddir@
-INSTALL_DIR := @prefix@
+# The rules to build and test the toolchain. The Makefile in the build directory
+# includes this after config.mk, which has the settings from configure.
 
-GCC_SRCDIR := @with_gcc_src@
-BINUTILS_SRCDIR := @with_binutils_src@
-NEWLIB_SRCDIR := @with_newlib_src@
-PICOLIBC_SRCDIR := @with_picolibc_src@
-GLIBC_SRCDIR := @with_glibc_src@
-MUSL_SRCDIR := @with_musl_src@
-UCLIBC_SRCDIR := @with_uclibc_src@
-LINUX_HEADERS_SRCDIR := @with_linux_headers_src@
-GDB_SRCDIR := @with_gdb_src@
-QEMU_SRCDIR := @with_qemu_src@
-SPIKE_SRCDIR := @with_spike_src@
-PK_SRCDIR := @with_pk_src@
-LLVM_SRCDIR := @with_llvm_src@
 # CMake generator for the LLVM builds. Use Ninja for faster builds.
 LLVM_GENERATOR ?= Ninja
 # Most ninja builds do not use the make jobserver, so read -jN from MAKEFLAGS
@@ -117,71 +103,47 @@ define LLVM_LINUX_SYSROOT_SETUP
 	mkdir $(notdir $@)
 	cd $(notdir $@) && ln -f -s $(SYSROOT) sysroot
 endef
-DEJAGNU_SRCDIR := @with_dejagnu_src@
-DEBUG_INFO := @debug_info@
-ENABLE_DEFAULT_PIE := @enable_default_pie@
-INSTALL_TARGET := @install_target@
-
-SIM ?= @WITH_SIM@
 
 ifeq ($(srcdir)/gcc,$(GCC_SRCDIR))
 # We need a relative source dir for the gcc configure, to make msys2 mingw64
-# builds work.  Mayberelsrcdir is relative if a relative path was used to run
+# builds work.  top_srcdir is relative if a relative path was used to run
 # configure, otherwise absolute, so we have to check.
-mayberelsrcdir := @top_srcdir@
-gccsrcdir := $(shell case $(mayberelsrcdir) in \
-		  ([\\/]* | ?:[\\/]*)  echo $(mayberelsrcdir)/gcc ;; \
-		  (*)  echo ../$(mayberelsrcdir)/gcc ;; \
+gccsrcdir := $(shell case $(top_srcdir) in \
+		  ([\\/]* | ?:[\\/]*)  echo $(top_srcdir)/gcc ;; \
+		  (*)  echo ../$(top_srcdir)/gcc ;; \
 		esac)
 else
 gccsrcdir := $(abspath $(GCC_SRCDIR))
 endif
 
-WITH_ARCH ?= @WITH_ARCH@
-WITH_ABI ?= @WITH_ABI@
-WITH_TUNE ?= @WITH_TUNE@
-WITH_ISA_SPEC ?= @WITH_ISA_SPEC@
 SYSROOT := $(INSTALL_DIR)/sysroot
-ENABLE_LIBSANITIZER ?= @enable_libsanitizer@
-QEMU_TARGETS ?= @qemu_targets@
-QEMU_EXTRA_CONFIGURE_FLAGS := @enable_strip_qemu@ $(QEMU_EXTRA_CONFIGURE_FLAGS)
+QEMU_EXTRA_CONFIGURE_FLAGS := $(if $(filter install-strip,$(INSTALL_TARGET)),-Dstrip=true) $(QEMU_EXTRA_CONFIGURE_FLAGS)
 
-ENABLED_LANGUAGES ?= @WITH_LANGUAGES@
 ifeq ($(ENABLED_LANGUAGES),)
 	undefine ENABLED_LANGUAGES
 endif
 
 SHELL := /bin/sh
-AWK := @GAWK@
-SED := @GSED@
 PATH := $(INSTALL_DIR)/bin:$(PATH)
 
 # Check to see if we need wrapper scripts for awk/sed (which point to
 # gawk/gsed on platforms where these aren't the default), otherwise
 # don't override these as the wrappers don't always work.
-ifneq (@GSED@, $(shell realpath $(shell which sed)))
+ifneq ($(SED), $(shell realpath $(shell which sed)))
 	PATH := $(builddir)/scripts/wrapper/sed:$(PATH)
 endif
-ifneq (@GAWK@, $(shell realpath $(shell which awk)))
+ifneq ($(AWK), $(shell realpath $(shell which awk)))
 	PATH := $(builddir)/scripts/wrapper/awk:$(PATH)
 endif
 
 export PATH AWK SED
 
-MULTILIB_FLAGS := @multilib_flags@
-MULTILIB_GEN := @multilib_gen@
 ifeq ($(MULTILIB_GEN),)
-NEWLIB_MULTILIB_NAMES := @newlib_multilib_names@
 GCC_MULTILIB_FLAGS := $(MULTILIB_FLAGS)
 else
 NEWLIB_MULTILIB_NAMES := $(shell echo "$(MULTILIB_GEN)" | $(SED) 's/;/\n/g' | $(SED) '/^$$/d' | $(AWK) '{split($$0,a,"-"); printf "%s-%s", (NR==1?a[1]:" "a[1]),a[2]}')
 GCC_MULTILIB_FLAGS := $(MULTILIB_FLAGS) --with-multilib-generator="$(MULTILIB_GEN)"
 endif
-GLIBC_MULTILIB_NAMES := @glibc_multilib_names@
-GCC_CHECKING_FLAGS := @gcc_checking@
-GCC_WITH_SPECS := @gcc_with_specs@
-
-EXTRA_MULTILIB_TEST := @extra_multilib_test@
 
 arch_xlen = $(shell echo $(1) | tr A-Z a-z | sed 's/.*--with-arch=//' | sed -n \
 	-e 's/^rv\([0-9][0-9]*\).*/\1/p' \
@@ -200,7 +162,7 @@ ifeq ($(XLEN),64)
 LLVM_LINUX_ENABLE_PROJECTS_LIST := $(LLVM_LINUX_ENABLE_PROJECTS_LIST);flang
 endif
 
-ifeq (@endian@,big)
+ifeq ($(ENDIAN),big)
 ENDIAN_POSTFIX := be
 endif
 
@@ -217,13 +179,13 @@ UCLIBC_TUPLE ?= $(call make_tuple,$(XLEN),linux-uclibc)
 # per-variant flag GCC passes internally, causing crtbegin.o to always be compiled
 # with medlow even in medany/large multilib directories.
 ifneq (,$(findstring --cmodel,$(MULTILIB_GEN)))
-CFLAGS_FOR_TARGET := $(CFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) @target_cflags@
-CXXFLAGS_FOR_TARGET := $(CXXFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) @target_cxxflags@
+CFLAGS_FOR_TARGET := $(CFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) $(TARGET_CFLAGS)
+CXXFLAGS_FOR_TARGET := $(CXXFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) $(TARGET_CXXFLAGS)
 ASFLAGS_FOR_TARGET := $(ASFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO)
 else
-CFLAGS_FOR_TARGET := $(CFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) @target_cflags@ @cmodel@
-CXXFLAGS_FOR_TARGET := $(CXXFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) @target_cxxflags@ @cmodel@
-ASFLAGS_FOR_TARGET := $(ASFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) @cmodel@
+CFLAGS_FOR_TARGET := $(CFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) $(TARGET_CFLAGS) -mcmodel=$(CMODEL)
+CXXFLAGS_FOR_TARGET := $(CXXFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) $(TARGET_CXXFLAGS) -mcmodel=$(CMODEL)
+ASFLAGS_FOR_TARGET := $(ASFLAGS_FOR_TARGET_EXTRA) $(DEBUG_INFO) -mcmodel=$(CMODEL)
 endif
 LLVM_TARGET_ARCH := $(patsubst --with-arch=%,%,$(WITH_ARCH))
 LLVM_TARGET_ABI := $(patsubst --with-abi=%,%,$(WITH_ABI))
@@ -246,13 +208,13 @@ NEWLIB_CC_FOR_TARGET ?= $(NEWLIB_TUPLE)-gcc
 NEWLIB_CXX_FOR_TARGET ?= $(NEWLIB_TUPLE)-g++
 NEWLIB_TARGET_BOARDS ?= $(shell $(srcdir)/scripts/generate_target_board \
   --sim-name riscv-sim \
-  --cmodel $(shell echo @cmodel@ | cut -d '=' -f2) \
+  --cmodel $(CMODEL) \
   --build-arch-abi "$(NEWLIB_MULTILIB_NAMES)" \
   --extra-test-arch-abi-flags-list "$(EXTRA_MULTILIB_TEST)")
 
 NEWLIB_NANO_TARGET_BOARDS ?= $(shell $(srcdir)/scripts/generate_target_board \
   --sim-name riscv-sim-nano \
-  --cmodel $(shell echo @cmodel@ | cut -d '=' -f2) \
+  --cmodel $(CMODEL) \
   --build-arch-abi "$(NEWLIB_MULTILIB_NAMES)" \
   --extra-test-arch-abi-flags-list "$(EXTRA_MULTILIB_TEST)")
 NEWLIB_CC_FOR_MULTILIB_INFO := $(NEWLIB_CC_FOR_TARGET)
@@ -264,7 +226,7 @@ GLIBC_CC_FOR_TARGET ?= $(LINUX_TUPLE)-gcc
 GLIBC_CXX_FOR_TARGET ?= $(LINUX_TUPLE)-g++
 GLIBC_TARGET_BOARDS ?= $(shell $(srcdir)/scripts/generate_target_board \
   --sim-name riscv-sim \
-  --cmodel $(shell echo @cmodel@ | cut -d '=' -f2) \
+  --cmodel $(CMODEL) \
   --build-arch-abi "$(GLIBC_MULTILIB_NAMES)" \
   --extra-test-arch-abi-flags-list "$(EXTRA_MULTILIB_TEST)")
 
@@ -279,19 +241,10 @@ UCLIBC_TARGET_FLAGS := $(UCLIBC_TARGET_FLAGS_EXTRA)
 UCLIBC_CC_FOR_TARGET ?= $(UCLIBC_TUPLE)-gcc
 UCLIBC_CXX_FOR_TARGET ?= $(UCLIBC_TUPLE)-g++
 
-CONFIGURE_HOST   = @configure_host@
 PREPARATION_STAMP:=stamps/check-write-permission
 
-# Host static libraries (--enable-host-static-libs): configure symlinks the
-# host GMP/MPFR/MPC/ISL .a files into host-static-libs/ (no .so there, so the
-# linker picks the .a) and writes --with-<lib>-lib flags to gcc-flags.mk,
-# which also defines HOST_STATIC_LIB_FLAGS for the recipes below.
-ifeq (@host_static_libs@,yes)
--include @host_static_lib_dir@/gcc-flags.mk
-endif
-
-all: @default_target@
-ifeq (@enable_host_gcc@,--enable-host-gcc)
+all: $(DEFAULT_TARGET)
+ifeq ($(ENABLE_HOST_GCC),yes)
 PREPARATION_STAMP+= stamps/install-host-gcc
 PATH := $(builddir)/install-host-gcc/bin:$(PATH)
 GCC_CHECKING_FLAGS := $(GCC_CHECKING_FLAGS) --enable-werror-always
@@ -301,7 +254,7 @@ picolibc: stamps/build-gcc-picolibc-stage2
 linux: stamps/build-gcc-linux-stage2
 musl: stamps/build-gcc-musl-stage2
 uclibc: stamps/build-gcc-uclibc-stage2
-ifeq (@enable_gdb@,--enable-gdb)
+ifeq ($(ENABLE_GDB),yes)
 newlib: stamps/build-gdb-newlib
 picolibc: stamps/build-gdb-picolibc
 linux: stamps/build-gdb-linux
@@ -309,30 +262,30 @@ musl: stamps/build-gdb-musl
 uclibc: stamps/build-gdb-uclibc
 endif
 linux-native: stamps/build-gcc-linux-native
-ifeq (@enable_llvm@,--enable-llvm)
-all: stamps/build-llvm-@default_target@
+ifeq ($(ENABLE_LLVM),yes)
+all: stamps/build-llvm-$(DEFAULT_TARGET)
 newlib: stamps/build-llvm-newlib
 linux: stamps/build-llvm-linux
 musl: stamps/build-llvm-musl
-ifeq (@multilib_flags@,--enable-multilib)
+ifeq ($(MULTILIB_FLAGS),--enable-multilib)
 $(error "Setting multilib flags for LLVM builds is not supported.")
 endif
 endif
 
 .PHONY: build-binutils build-gdb build-gcc1 build-libc build-gcc2 build-qemu build-llvm
-build-binutils: stamps/build-binutils-@default_target@
-build-gdb: stamps/build-gdb-@default_target@
-build-gcc%: stamps/build-gcc-@default_target@-stage%
-ifeq (@default_target@,linux)
+build-binutils: stamps/build-binutils-$(DEFAULT_TARGET)
+build-gdb: stamps/build-gdb-$(DEFAULT_TARGET)
+build-gcc%: stamps/build-gcc-$(DEFAULT_TARGET)-stage%
+ifeq ($(DEFAULT_TARGET),linux)
 build-libc: $(addprefix stamps/build-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
 else
-ifeq (@default_target@,musl)
+ifeq ($(DEFAULT_TARGET),musl)
 build-libc: stamps/build-musl-linux
 else
-ifeq (@default_target@,uclibc)
+ifeq ($(DEFAULT_TARGET),uclibc)
 build-libc: stamps/build-uclibc-linux
 else
-ifeq (@default_target@,picolibc)
+ifeq ($(DEFAULT_TARGET),picolibc)
 build-libc: stamps/build-picolibc
 else
 build-libc: stamps/build-newlib stamps/build-newlib-nano \
@@ -342,32 +295,32 @@ endif
 endif
 endif
 build-qemu: stamps/build-qemu
-build-llvm: stamps/build-llvm-@default_target@
+build-llvm: stamps/build-llvm-$(DEFAULT_TARGET)
 
 REGRESSION_TEST_LIST = gcc
 
 .PHONY: check
-check: check-@default_target@
+check: check-$(DEFAULT_TARGET)
 .PHONY: check-linux check-newlib
 check-linux: $(patsubst %,check-%-linux,$(REGRESSION_TEST_LIST))
 check-newlib: $(patsubst %,check-%-newlib,$(REGRESSION_TEST_LIST))
 check-newlib-nano: $(patsubst %,check-%-newlib-nano,$(REGRESSION_TEST_LIST))
 .PHONY: check-gcc check-gcc-linux check-gcc-newlib check-gcc-newlib-nano
-check-gcc: check-gcc-@default_target@
+check-gcc: check-gcc-$(DEFAULT_TARGET)
 check-gcc-linux: stamps/check-gcc-linux
 check-gcc-newlib: stamps/check-gcc-newlib
 check-gcc-newlib-nano: stamps/check-gcc-newlib-nano
 .PHONY: check-glibc-linux
 check-glibc-linux: $(addprefix stamps/check-glibc-linux-,$(GLIBC_MULTILIB_NAMES))
 .PHONY: check-dhrystone check-dhrystone-linux check-dhrystone-newlib
-check-dhrystone: check-dhrystone-@default_target@
+check-dhrystone: check-dhrystone-$(DEFAULT_TARGET)
 .PHONY: check-binutils check-binutils-linux check-binutils-newlib
-check-binutils: check-binutils-@default_target@
+check-binutils: check-binutils-$(DEFAULT_TARGET)
 check-binutils-linux: stamps/check-binutils-linux
 check-binutils-newlib: stamps/check-binutils-newlib
 check-binutils-newlib-nano: stamps/check-binutils-newlib-nano
 .PHONY: check-gdb check-gdb-linux check-gdb-newlib
-check-gdb: check-gdb-@default_target@
+check-gdb: check-gdb-$(DEFAULT_TARGET)
 check-gdb-linux: stamps/check-gdb-linux
 check-gdb-newlib: stamps/check-gdb-newlib
 check-gdb-newlib-nano: stamps/check-gdb-newlib-nano
@@ -375,31 +328,31 @@ check-gdb-newlib-nano: stamps/check-gdb-newlib-nano
 SMOKE ?= $(srcdir)/test/smoke/smoke.py
 SMOKE_TARGETS := $(addprefix check-smoke-,newlib linux musl uclibc picolibc)
 .PHONY: check-smoke $(SMOKE_TARGETS)
-check-smoke: check-smoke-@default_target@
+check-smoke: check-smoke-$(DEFAULT_TARGET)
 
 .PHONY: report
-report: report-@default_target@
+report: report-$(DEFAULT_TARGET)
 .PHONY: report-linux report-newlib report-newlib-nano
 report-linux: $(patsubst %,report-%-linux,$(REGRESSION_TEST_LIST))
 report-newlib: $(patsubst %,report-%-newlib,$(REGRESSION_TEST_LIST))
 report-newlib-nano: $(patsubst %,report-%-newlib-nano,$(REGRESSION_TEST_LIST))
 .PHONY: report-gcc
-report-gcc: report-gcc-@default_target@
+report-gcc: report-gcc-$(DEFAULT_TARGET)
 .PHONY: report-dhrystone
-report-dhrystone: report-dhrystone-@default_target@
+report-dhrystone: report-dhrystone-$(DEFAULT_TARGET)
 .PHONY: report-binutils
-report-binutils: report-binutils-@default_target@
+report-binutils: report-binutils-$(DEFAULT_TARGET)
 .PHONY: report-gdb
-report-gdb: report-gdb-@default_target@
+report-gdb: report-gdb-$(DEFAULT_TARGET)
 
 # The testsuites are only set up for newlib and glibc.
-ifneq (,$(filter musl uclibc picolibc,@default_target@))
-NO_TEST_SUPPORT := check-@default_target@ report-@default_target@ \
+ifneq (,$(filter musl uclibc picolibc,$(DEFAULT_TARGET)))
+NO_TEST_SUPPORT := check-$(DEFAULT_TARGET) report-$(DEFAULT_TARGET) \
 	$(foreach c,gcc binutils gdb dhrystone, \
-	  check-$(c)-@default_target@ report-$(c)-@default_target@)
+	  check-$(c)-$(DEFAULT_TARGET) report-$(c)-$(DEFAULT_TARGET))
 .PHONY: $(NO_TEST_SUPPORT)
 $(NO_TEST_SUPPORT):
-	@echo "$@: tests are not supported for @default_target@," \
+	@echo "$@: tests are not supported for $(DEFAULT_TARGET)," \
 	      "only for newlib and linux" >&2; exit 1
 endif
 
@@ -551,12 +504,12 @@ $(srcdir)/%/.git:
 	flock `git rev-parse --git-dir`/config git submodule update --progress --depth 1 $(dir $@)
 
 stamps/install-host-gcc: $(GCC_SRCDIR) $(GCC_SRC_GIT)
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
 		--prefix=$(builddir)/install-host-gcc \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-languages=c,c++ \
 		--disable-bootstrap \
 		--disable-multilib
@@ -579,7 +532,7 @@ stamps/build-binutils-linux: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATIO
 		--with-sysroot=$(SYSROOT) \
 		--enable-plugins \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(BINUTILS_TARGET_FLAGS) \
@@ -604,7 +557,7 @@ stamps/build-gdb-linux: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(GDB_TARGET_FLAGS) \
@@ -669,7 +622,7 @@ endif
 
 stamps/build-gcc-linux-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-linux \
                                stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
@@ -681,7 +634,7 @@ stamps/build-gcc-linux-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutil
 		--without-headers \
 		--disable-shared \
 		--disable-threads \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--enable-languages=c \
 		--disable-libatomic \
@@ -720,7 +673,7 @@ stamps/build-gcc-linux-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) $(addprefix stamps/b
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-shared \
 		--enable-tls \
 		--enable-languages=$(ENABLED_LANGUAGES) \
@@ -758,7 +711,7 @@ stamps/build-binutils-linux-native: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) stamp
 		--prefix=$(INSTALL_DIR)/native \
 		--enable-plugins \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(BINUTILS_NATIVE_FLAGS) \
@@ -819,7 +772,7 @@ stamps/build-binutils-newlib: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATI
 		$(CONFIGURE_HOST) \
 		--prefix=$(INSTALL_DIR) \
 		--enable-plugins \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		$(BINUTILS_TARGET_FLAGS) \
 		--disable-gdb \
@@ -841,7 +794,7 @@ stamps/build-gdb-newlib: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 		--target=$(NEWLIB_TUPLE) \
 		$(CONFIGURE_HOST) \
 		--prefix=$(INSTALL_DIR) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		$(GDB_TARGET_FLAGS) \
 		--enable-gdb \
@@ -856,7 +809,7 @@ stamps/build-gdb-newlib: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 	mkdir -p $(dir $@) && touch $@
 
 stamps/build-gcc-newlib-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-newlib
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
@@ -867,7 +820,7 @@ stamps/build-gcc-newlib-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binuti
 		--disable-threads \
 		--disable-tls \
 		--enable-languages=c,c++ \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--with-newlib \
 		--with-sysroot=$(INSTALL_DIR)/$(NEWLIB_TUPLE) \
 		--disable-libmudflap \
@@ -975,7 +928,7 @@ stamps/build-gcc-newlib-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-newlib
 		--disable-threads \
 		--enable-languages=$(ENABLED_LANGUAGES) \
 		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--with-newlib \
 		--with-sysroot=$(INSTALL_DIR)/$(NEWLIB_TUPLE) \
@@ -1021,7 +974,7 @@ GCC_PICOLIBC_CONFIGURE_FLAGS = \
 		--prefix=$(INSTALL_DIR) \
 		--disable-shared \
 		--disable-threads \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--with-newlib \
 		--with-picolibc \
@@ -1041,7 +994,7 @@ GCC_PICOLIBC_CONFIGURE_FLAGS = \
 		$(WITH_ISA_SPEC)
 
 stamps/build-gcc-picolibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-picolibc
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
@@ -1131,7 +1084,7 @@ stamps/build-binutils-musl: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATION
 		--with-sysroot=$(SYSROOT) \
 		--enable-plugins \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(BINUTILS_TARGET_FLAGS) \
@@ -1156,7 +1109,7 @@ stamps/build-gdb-musl: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(GDB_TARGET_FLAGS) \
@@ -1173,7 +1126,7 @@ stamps/build-gdb-musl: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 
 stamps/build-gcc-musl-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-musl \
                                stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
@@ -1183,7 +1136,7 @@ stamps/build-gcc-musl-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils
 		--without-headers \
 		--disable-shared \
 		--disable-threads \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--enable-languages=c \
 		--disable-libatomic \
@@ -1260,7 +1213,7 @@ stamps/build-gcc-musl-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-musl-lin
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-shared \
 		--enable-tls \
 		--enable-languages=$(ENABLED_LANGUAGES) \
@@ -1303,7 +1256,7 @@ stamps/build-binutils-uclibc: $(BINUTILS_SRCDIR) $(BINUTILS_SRC_GIT) $(PREPARATI
 		--with-sysroot=$(SYSROOT) \
 		--enable-plugins \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(BINUTILS_TARGET_FLAGS) \
@@ -1328,7 +1281,7 @@ stamps/build-gdb-uclibc: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		$(MULTILIB_FLAGS) \
-		@with_guile@ \
+		$(WITH_GUILE) \
 		--disable-werror \
 		--disable-nls \
 		$(GDB_TARGET_FLAGS) \
@@ -1345,7 +1298,7 @@ stamps/build-gdb-uclibc: $(GDB_SRCDIR) $(GDB_SRC_GIT) $(PREPARATION_STAMP)
 
 stamps/build-gcc-uclibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binutils-uclibc \
                                stamps/build-linux-headers
-	if test -f $</contrib/download_prerequisites && test "@NEED_GCC_EXTERNAL_LIBRARIES@" = "true"; then cd $< && ./contrib/download_prerequisites; fi
+	if test -f $</contrib/download_prerequisites && test "$(NEED_GCC_EXTERNAL_LIBRARIES)" = "true"; then cd $< && ./contrib/download_prerequisites; fi
 	rm -rf $@ $(notdir $@)
 	mkdir $(notdir $@)
 	cd $(notdir $@) && $</configure \
@@ -1355,7 +1308,7 @@ stamps/build-gcc-uclibc-stage1: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-binuti
 		--without-headers \
 		--disable-shared \
 		--disable-threads \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--enable-languages=c \
 		--disable-libatomic \
@@ -1426,7 +1379,7 @@ stamps/build-gcc-uclibc-stage2: $(GCC_SRCDIR) $(GCC_SRC_GIT) stamps/build-uclibc
 		--prefix=$(INSTALL_DIR) \
 		--with-sysroot=$(SYSROOT) \
 		--with-pkgversion="$(GCCPKGVER)" \
-		@with_system_zlib@ \
+		$(WITH_SYSTEM_ZLIB) \
 		--enable-tls \
 		--enable-languages=$(ENABLED_LANGUAGES) \
 		--disable-shared \
@@ -1751,9 +1704,7 @@ distclean: clean
 # All of the packages install themselves, so our install target does nothing.
 install:
 
-# Rebuilding Makefile.
-Makefile: $(srcdir)/Makefile.in config.status
-	CONFIG_FILES=$@ CONFIG_HEADERS= $(SHELL) ./config.status
-
-config.status: $(srcdir)/configure
-	CONFIG_SHELL="$(SHELL)" $(SHELL) ./config.status --recheck
+# Configure again when configure changed, with the command in the second line
+# of config.mk. make then reads config.mk again.
+config.mk: $(srcdir)/configure $(wildcard $(srcdir)/scripts/configure/*.py)
+	cd $(builddir) && eval "$$(sed -n '2s/^# //p' config.mk)"

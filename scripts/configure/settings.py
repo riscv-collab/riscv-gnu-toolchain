@@ -1,0 +1,222 @@
+"""Turn the options into the settings of the build."""
+
+import os
+import re
+import shutil
+from collections import OrderedDict
+
+from .errors import Error
+from .options import OPTIONS
+
+# When more than one is enabled, the first one in this list counts.
+TARGETS = ("linux", "musl", "uclibc", "picolibc", "newlib")
+
+STANDARD_MULTILIBS = {
+    "GLIBC": "rv32imac-ilp32 rv32gc-ilp32d rv64imac-lp64 rv64gc-lp64d",
+    "NEWLIB": "rv32i-ilp32 rv32iac-ilp32 rv32im-ilp32 rv32imac-ilp32 "
+              "rv32imafc-ilp32f rv64imac-lp64 rv64gc-lp64d",
+}
+
+PROFILE_ABIS = {"32": ("ilp32", "ilp32f", "ilp32d"),
+                "64": ("lp64", "lp64f", "lp64d")}
+
+
+class Values(dict):
+    """The values of the options that are given."""
+
+    def is_on(self, name):
+        return self.get(name) == "yes"
+
+    def text(self, name, default=""):
+        """The value of an option that is given and not turned off."""
+        value = self.get(name)
+        return default if value in (None, "no") else value
+
+    def argument(self, name, default):
+        """The argument that turns the option on or off."""
+        return OPTIONS[name].argument(self.get(name) or default)
+
+
+def default_abi(arch):
+    """Return the ABI that fits best to the arch string or profile."""
+    base = arch.split("_")[0]
+    if re.match(r"rvi.*u32$", base):
+        return "ilp32"
+    if re.match(r"rvi.*u64$", base):
+        return "lp64"
+    if re.match(r"rv[ab].*[us]64$", base):
+        return "lp64d"
+    for pattern, abi in (("rv64(g|.*d)", "lp64d"), ("rv64.*f", "lp64f"),
+                         ("rv64", "lp64"), ("rv32e", "ilp32e"),
+                         ("rv32(g|.*d)", "ilp32d"), ("rv32.*f", "ilp32f"),
+                         ("rv32", "ilp32")):
+        if re.search(pattern, arch):
+            return abi
+    raise Error("unknown arch: " + arch)
+
+
+def check_abi(arch, abi):
+    """Check the ABI for a profile. GCC does this for the other arches."""
+    profile = arch.split("_")[0]
+    match = re.match(r"rv(?:i.*u|[ab].*[us])(32|64)$", profile)
+    if match and abi not in PROFILE_ABIS[match.group(1)]:
+        raise Error("the ABI %s does not work with the profile %s in "
+                    "--with-arch=%s: use %s" % (
+                        abi, profile, arch,
+                        ", ".join(PROFILE_ABIS[match.group(1)])))
+
+
+def link_host_static_libs(host):
+    """Make a directory with only the static libraries of the host, so that
+    the linker cannot take the shared ones. Return the options for GCC."""
+    directory = os.path.join(host.env["PWD"], "host-static-libs")
+    shutil.rmtree("host-static-libs", ignore_errors=True)
+    os.mkdir("host-static-libs")
+    flags = []
+    for name in ("gmp", "mpfr", "mpc", "isl"):
+        file = "lib%s.a" % name
+        path = host.run(host.flags("CC") + ["--print-file-name=" + file])[1]
+        path = path.strip()
+        if os.path.isabs(path):
+            os.symlink(path, os.path.join("host-static-libs", file))
+            flags.append("--with-%s-lib=%s" % (name, directory))
+        else:
+            host.warn("%s not found, %s will be linked dynamically" % (
+                file, name))
+    return " ".join(flags)
+
+
+def target_settings(options, target):
+    """What the toolchain makes programs for."""
+    arch = options.get("with_arch", "rv64gc")
+    if not arch:
+        # Do not build for another arch when a variable of a script is empty.
+        raise Error("--with-arch needs an ISA string or a profile")
+    abi = options.get("with_abi") or default_abi(arch)
+    check_abi(arch, abi)
+    endian = options.text("with_endian", "little")
+    cmodel = options.text("with_cmodel", "medlow")
+    tune = options.text("with_tune")
+    isa_spec = options.text("with_isa_spec", "20191213")
+
+    generator = options.text("with_multilib_generator")
+    multilib = options.is_on("enable_multilib")
+    if (multilib or generator) and target in ("musl", "uclibc", "picolibc"):
+        # They build GCC and the library for one arch only.
+        raise Error("multilib is not supported for the %s toolchain" % target)
+    multilibs = dict(STANDARD_MULTILIBS)
+    if endian == "little":
+        # There is no support for vectors on big-endian systems yet.
+        multilibs["GLIBC"] += " rv64gcv-lp64d"
+    if not multilib:
+        multilibs = dict.fromkeys(multilibs, "%s-%s" % (arch, abi))
+
+    return [
+        ("WITH_ARCH", "--with-arch=" + arch),
+        ("WITH_ABI", "--with-abi=" + abi),
+        ("WITH_TUNE", tune and "--with-tune=" + tune),
+        ("WITH_ISA_SPEC", "--with-isa-spec=" + isa_spec),
+        ("ENDIAN", endian),
+        ("CMODEL", cmodel),
+        ("GCC_WITH_SPECS", "--with-specs='%%{!mcmodel*:-mcmodel=%s}'"
+                           % cmodel),
+        ("TARGET_CFLAGS", options.text("with_target_cflags")),
+        ("TARGET_CXXFLAGS", options.text("with_target_cxxflags")),
+        ("MULTILIB_FLAGS", "--enable-multilib" if multilib or generator
+                           else "--disable-multilib"),
+        ("MULTILIB_GEN", generator),
+        ("GLIBC_MULTILIB_NAMES", multilibs["GLIBC"]),
+        ("NEWLIB_MULTILIB_NAMES", multilibs["NEWLIB"]),
+        ("EXTRA_MULTILIB_TEST", options.text("with_extra_multilib_test")),
+    ]
+
+
+def component_settings(options, target):
+    """What to build, and how."""
+    if options.is_on("enable_llvm") and target in ("uclibc", "picolibc"):
+        # There is no build of the Clang runtimes for them.
+        raise Error("LLVM is not supported for the %s toolchain" % target)
+    checking = ""
+    if options.text("with_endian") == "big":
+        # FIXME: the self-tests of stage 1 fail for big-endian without RVV.
+        checking = "--enable-checking=no --disable-stage1-checking"
+    elif options.is_on("enable_gcc_checking"):
+        checking = "--enable-checking"
+    qemu_targets = "riscv64-linux-user,riscv32-linux-user"
+    if options.is_on("enable_qemu_system"):
+        qemu_targets += ",riscv64-softmmu,riscv32-softmmu"
+    host = options.text("with_host")
+    guile = options.get("with_guile")
+
+    return [
+        ("DEFAULT_TARGET", target),
+        ("SIM", options.text("with_sim", "qemu")),
+        ("ENABLE_GDB", options.get("enable_gdb") or "yes"),
+        ("ENABLE_LLVM", options.get("enable_llvm") or "no"),
+        ("ENABLE_HOST_GCC", options.get("enable_host_gcc") or "no"),
+        ("ENABLED_LANGUAGES", options.text("with_languages")),
+        ("ENABLE_LIBSANITIZER", options.argument("enable_libsanitizer", "no")),
+        ("ENABLE_DEFAULT_PIE", options.argument("enable_default_pie", "no")),
+        ("GCC_CHECKING_FLAGS", checking),
+        ("WITH_SYSTEM_ZLIB", options.argument("with_system_zlib", "yes")),
+        ("WITH_GUILE", "--with-guile=" + guile if guile else ""),
+        ("QEMU_TARGETS", qemu_targets),
+        ("CONFIGURE_HOST", host and "--host=" + host),
+        ("DEBUG_INFO", "-g" if options.is_on("enable_debug_info") else ""),
+        ("INSTALL_TARGET", "install-strip" if options.is_on("enable_strip")
+                           else "install"),
+    ]
+
+
+def source_settings(options, srcdir):
+    """The directories of the sources."""
+    submodules = {"uclibc": "uclibc-ng",
+                  "linux_headers": "linux-headers/include"}
+    for key in OPTIONS:
+        match = re.match("with_(.*)_src$", key)
+        if match:
+            name = match.group(1)
+            default = os.path.join(srcdir, submodules.get(name, name))
+            yield name.upper() + "_SRCDIR", options.text(key, default)
+
+
+def host_settings(options, host):
+    """The tools of the host."""
+    host.find_compiler()
+    if not host.find("BASH", ["bash"]):
+        raise Error("bash is needed")
+    awk = host.find("GAWK", ["gawk", "awk"], is_gnu=True)
+    sed = host.find("GSED", ["gsed", "sed"], is_gnu=True)
+    if not awk or not sed:
+        raise Error("GNU %s is needed" % ("sed" if awk else "awk"))
+    has_libraries = host.has_libraries([
+        ("gmp", "__gmpz_init"), ("mpfr", "mpfr_init"), ("mpc", "mpc_init2")])
+    if not any(host.find(name.upper(), [name])
+               for name in ("curl", "wget", "ftp")):
+        raise Error("curl, wget or ftp is needed")
+    static_libs = link_host_static_libs(host) \
+        if options.is_on("enable_host_static_libs") else ""
+
+    return [
+        ("AWK", awk),
+        ("SED", sed),
+        # GCC has a script to download these, if any is missing.
+        ("NEED_GCC_EXTERNAL_LIBRARIES", "false" if has_libraries else "true"),
+        ("HOST_STATIC_LIB_FLAGS", static_libs),
+    ]
+
+
+def configure(options, host, srcdir):
+    """Check the options and the host, and return the variables of config.mk.
+
+    options is the values of an Arguments object.
+    """
+    options = Values(options)
+    target = next((name for name in TARGETS
+                   if options.is_on("enable_" + name)), "newlib")
+    settings = OrderedDict(component_settings(options, target))
+    settings.update(target_settings(options, target))
+    settings.update(source_settings(options, srcdir))
+    # The last ones, since these checks take longer.
+    settings.update(host_settings(options, host))
+    return settings
