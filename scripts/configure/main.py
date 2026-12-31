@@ -1,13 +1,14 @@
 """Configure the build of the toolchain in the current directory.
 
-This writes the Makefile, and config.log with the details of the checks.
+This writes the Makefile, config.mk with the settings for it, and config.log
+with the details of the checks.
 """
 
 import os
 import platform
-import re
 import shlex
 import sys
+from collections import OrderedDict
 
 # The other modules are in the package "configure".
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -18,17 +19,24 @@ from configure.options import (Arguments, check_prefix,  # noqa: E402
                                help_text)
 from configure.settings import configure  # noqa: E402
 
-# When these come from the environment, the command in the Makefile has them.
+# When these come from the environment, the command in config.mk has them.
 VARIABLES = ("CC", "CFLAGS", "CPPFLAGS", "LDFLAGS", "LIBS", "PYTHON3",
              "GAWK", "GSED", "CURL", "WGET", "FTP")
 
-# The files to make from FILE.in in the source directory.
-FILES = ("Makefile", "scripts/wrapper/awk/awk", "scripts/wrapper/sed/sed")
+# The user can also set these in the environment of make.
+CAN_CHANGE = ("SIM", "WITH_ARCH", "WITH_ABI", "WITH_TUNE", "WITH_ISA_SPEC",
+              "ENABLED_LANGUAGES", "ENABLE_LIBSANITIZER", "QEMU_TARGETS")
 
-HEADER = """\
-# Written by this command, which make runs again when configure changed:
-# %s
+MAKEFILE = """\
+# Written by configure.
+include config.mk
+include %s/scripts/build.mk
+"""
 
+# These go into PATH where awk and sed are not from GNU, such as on BSD.
+WRAPPER = """\
+#!/bin/sh
+exec ${%s:-%s} "$@"
 """
 
 
@@ -41,18 +49,12 @@ def working_directory():
     return os.getcwd()
 
 
-def write_from_template(name, srcdir, settings, header=""):
-    """Replace each @x@ in the template."""
-    template = os.path.join(srcdir, name + ".in")
-    with open(template, encoding="utf-8") as file:
-        text = file.read()
-    text = re.sub("@([A-Za-z_]+)@", lambda match: settings[match.group(1)],
-                  text)
+def write_file(name, text, mode=0o644):
     os.makedirs(os.path.dirname(name) or ".", exist_ok=True)
-    with open(name, "w", encoding="utf-8") as file:
-        file.write(header + text)
-    if name != "Makefile":
-        os.chmod(name, 0o755)
+    with open(name, "w", encoding="utf-8",
+              errors="surrogateescape") as file:
+        file.write(text)
+    os.chmod(name, mode)
 
 
 def command_line(script, args):
@@ -63,6 +65,21 @@ def command_line(script, args):
     if "\n" in command:
         raise Error("an argument or variable has a line break: " + command)
     return command
+
+
+def config_mk(command, settings):
+    """Return the settings as variables of make."""
+    # build.mk reads the command from the second line.
+    lines = ["# Written by this command. Run configure again to change this.",
+             "# " + command, ""]
+    for name, value in settings.items():
+        if "\n" in value or value.endswith("\\"):
+            raise Error("%s cannot have a line break, or a \\ at the end: %s"
+                        % (name, value))
+        value = value.replace("$", "$$").replace("#", "\\#")
+        lines.append(" ".join(
+            [name, "?=" if name in CAN_CHANGE else ":=", value]).rstrip())
+    return "\n".join(lines) + "\n"
 
 
 def run(script, args, arguments, log):
@@ -86,16 +103,20 @@ def run(script, args, arguments, log):
     if not (os.path.isdir(srcdir) and os.path.samefile(srcdir, top_srcdir)):
         # The build directory is a link to somewhere else.
         srcdir = os.path.realpath(top_srcdir)
-    settings = configure(arguments.values, host)
-    settings.update({"prefix": prefix, "top_srcdir": top_srcdir,
-                     "abs_top_srcdir": srcdir, "abs_top_builddir": builddir})
-    log.write("\nSettings:\n")
-    for name, value in sorted(settings.items()):
-        log.write("  %s=%s\n" % (name, value))
-    for name in FILES:
-        host.say("creating " + name)
-        write_from_template(name, srcdir, settings,
-                            HEADER % command if name == "Makefile" else "")
+    settings = OrderedDict([
+        ("srcdir", srcdir), ("top_srcdir", top_srcdir),
+        ("builddir", builddir), ("INSTALL_DIR", prefix)])
+    settings.update(configure(arguments.values, host, srcdir))
+    text = config_mk(command, settings)
+    log.write("\nconfig.mk:\n" + text)
+
+    host.say("writing config.mk and Makefile")
+    for name in ("awk", "sed"):
+        write_file("scripts/wrapper/%s/%s" % (name, name), WRAPPER % (
+            name.upper(), settings[name.upper()]), 0o755)
+    write_file("Makefile", MAKEFILE % srcdir)
+    # The last one, since make configures again if it is old.
+    write_file("config.mk", text)
 
 
 def main(script, args):

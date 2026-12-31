@@ -27,6 +27,10 @@ class Option:
         self.on, _ = switch_on(name)
         self.key = key_of(self.on)
 
+    def argument(self, value):
+        """Return the argument for yes or no, also for other scripts."""
+        return self.on if value == "yes" else switch_off(self.on)
+
     def check(self, value, arg):
         """Return the value that ARG gives, or None if it is empty or
         "default", which is the same as without the option."""
@@ -54,6 +58,11 @@ def switch_on(name):
     on = re.sub("^--disable-", "--enable-", re.sub("^--without-", "--with-",
                                                    name))
     return on, on != name
+
+
+def switch_off(name):
+    return re.sub("^--enable-", "--disable-", re.sub("^--with-", "--without-",
+                                                     name))
 
 
 def key_of(name):
@@ -234,8 +243,7 @@ def _unknown(arg):
     for match in difflib.get_close_matches(bare, names, 1, 0.75):
         similar = names[match].on
         if off:
-            similar = similar.replace("--enable", "--disable").replace(
-                "--with", "--without")
+            similar = switch_off(similar)
         message += ". Did you mean %s?" % similar
     return message
 

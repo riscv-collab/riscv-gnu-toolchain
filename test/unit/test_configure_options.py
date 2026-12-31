@@ -1,7 +1,6 @@
 """Unit tests for the options of configure."""
 
 import os
-import re
 import shlex
 import subprocess
 import sys
@@ -121,12 +120,12 @@ class RunTest(unittest.TestCase):
         return run.stdout
 
     def test_command(self):
-        """The Makefile has the command that made it."""
+        """config.mk has the command that made it."""
         self.env["CC"] = "gcc -g"
         self.run_in_dir(str(ROOT / "configure"), "--prefix=/x",
                         "--with-target-cflags=-DA='b c'")
         del self.env["CC"]
-        makefile = self.dir / "Makefile"
+        makefile = self.dir / "config.mk"
         text = makefile.read_text()
         command = text.splitlines()[1]
         self.assertEqual(shlex.split(command), [
@@ -138,21 +137,29 @@ class RunTest(unittest.TestCase):
 
     def test_make_configures_again(self):
         self.run_in_dir(str(ROOT / "configure"))
-        makefile = self.dir / "Makefile"
+        makefile = self.dir / "config.mk"
         os.utime(str(makefile), (1000, 1000))
-        self.assertIn("Makefile", self.run_in_dir("make", "install"))
+        self.assertIn("config.mk", self.run_in_dir("make", "install"))
         self.assertGreater(makefile.stat().st_mtime, time.time() - 1000)
-        self.assertNotIn("Makefile", self.run_in_dir("make", "install"))
+        self.assertNotIn("config.mk", self.run_in_dir("make", "install"))
 
     def test_relative_path(self):
         """The path stays relative, for msys2."""
         os.symlink(str(ROOT), str(self.dir.parent / "src"))
         for command in [["../src/configure"], ["sh", "../src/configure"]]:
             self.run_in_dir(*command)
-            text = (self.dir / "Makefile").read_text()
-            self.assertTrue(re.search(r"(?m)^mayberelsrcdir := \.\./src$",
-                                      text))
+            text = (self.dir / "config.mk").read_text()
+            self.assertIn("\ntop_srcdir := ../src\n", text)
             self.assertIn("srcdir := %s\n" % (self.dir.parent / "src"), text)
+
+    def test_special_characters(self):
+        flags = "-DA='$B#c' -DD=\\\"e\\\""
+        self.run_in_dir(str(ROOT / "configure"),
+                        "--with-target-cflags=" + flags)
+        (self.dir / "show.mk").write_text(
+            "include config.mk\n$(info $(TARGET_CFLAGS))\nall:;@:\n")
+        self.assertEqual(self.run_in_dir("make", "-f", "show.mk", "all"),
+                         flags + "\n")
 
     def test_errors(self):
         for args, message in [
